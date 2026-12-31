@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.instalite.app"
+    namespace = "com.insta360lite.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.instalite.app"
+        applicationId = "com.insta360lite.app"
         minSdk = 29
         targetSdk = 35
         versionCode = 1

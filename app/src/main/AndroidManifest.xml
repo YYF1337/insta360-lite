@@ -27,18 +27,18 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Insta Lite"
+        android:label="Insta360 Lite"
         android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.InstaLite"
+        android:theme="@style/Theme.Insta360Lite"
         tools:replace="android:allowBackup,android:label">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode|locale|layoutDirection"
             android:exported="true"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.InstaLite">
+            android:theme="@style/Theme.Insta360Lite">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
