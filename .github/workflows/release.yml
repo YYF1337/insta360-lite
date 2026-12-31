@@ -3,6 +3,8 @@ name: Release Build
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -75,12 +77,23 @@ jobs:
           name: release-apk
           path: out/*.apk
 
-      - name: Publish signed APK to GitHub Release (tag builds with release key secret)
-        if: startsWith(github.ref, 'refs/tags/') && steps.pkg.outputs.asset_name == 'insta360-lite-release.apk'
+      - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Insta360 Lite $TAG" --generate-notes
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="Insta360 Lite ${TAG}"
+          else
+            TAG="$(git rev-parse --short=7 HEAD)"
+            TITLE="${TAG}"
+          fi
+          echo "Publishing tag=${TAG} title=${TITLE} asset=${{ steps.pkg.outputs.asset_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            gh release create "$TAG" --title "$TITLE" --generate-notes
+          else
+            gh release create "$TAG" --title "$TITLE" --target main --generate-notes
+          fi
           gh release upload "$TAG" "out/${{ steps.pkg.outputs.asset_name }}" --clobber
