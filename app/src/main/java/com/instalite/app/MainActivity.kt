@@ -13,9 +13,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.instalite.app.core.data.SettingsPrefs
+import com.instalite.app.core.i18n.LocalIsZh
+import com.instalite.app.core.i18n.updateCurrentIsZh
 import com.instalite.app.core.sdk.CameraSdk
 import com.instalite.app.ui.AppRoot
 import com.instalite.app.ui.theme.InstaLiteTheme
@@ -62,8 +66,18 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            InstaLiteTheme(darkTheme = dark) {
-                AppRoot()
+            val systemLocale = LocalConfiguration.current.locales.get(0)
+            val systemZh = systemLocale?.language == "zh"
+            val isZh = when (settings.languageMode) {
+                "Chinese" -> true
+                "English" -> false
+                else -> systemZh
+            }
+            updateCurrentIsZh(isZh)
+            CompositionLocalProvider(LocalIsZh provides isZh) {
+                InstaLiteTheme(darkTheme = dark) {
+                    AppRoot()
+                }
             }
         }
     }

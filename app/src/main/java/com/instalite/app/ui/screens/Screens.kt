@@ -64,6 +64,7 @@ import com.instalite.app.ui.components.OImage
 import com.instalite.app.ui.components.PressBox
 import com.instalite.app.ui.components.KThemeSelector
 import com.instalite.app.ui.theme.LocalAppPalette
+import com.instalite.app.core.i18n.tr
 
 /**
  * Non-community, non-AI Home page following official light theme and card metrics.
@@ -96,8 +97,7 @@ fun HomeScreen(
                 scaleDown = 0.95f,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (st.connected) st.shortName.ifEmpty { "Camera Connected" } else "Connect Camera",
+                    Text(tr(if (st.connected) st.shortName.ifEmpty { "Camera Connected" } else "Connect Camera"),
                         fontSize = 12.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary,
                     )
                     Spacer(Modifier.width(5.dp))
@@ -108,7 +108,7 @@ fun HomeScreen(
             PressBox(onClick = onOpenLiveStream) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlayArrow, null, tint = pal.textPrimary, modifier = Modifier.size(16.dp))
-                    Text("RTMP Live", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
+                    Text(tr("RTMP Live"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
                 }
             }
         }
@@ -122,7 +122,7 @@ fun HomeScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CameraOutlineGlyph()
                     Spacer(Modifier.height(8.dp))
-                    Text("Capture", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
+                    Text(tr("Capture"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
                 }
             }
             Spacer(Modifier.width(14.dp))
@@ -132,7 +132,7 @@ fun HomeScreen(
                         .clickable { onOpenLiveStream() },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text("Live Stream", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
+                    Text(tr("Live Stream"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
                 }
                 Spacer(Modifier.height(12.dp))
                 Box(
@@ -140,13 +140,12 @@ fun HomeScreen(
                         .clickable { onOpenDrafts() },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text("Drafts", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
+                    Text(tr("Drafts"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
                 }
             }
         }
 
-        Text(
-            "Local Works",
+        Text(tr("Local Works"),
             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
             modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp),
         )
@@ -158,9 +157,9 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No local works yet", fontSize = 14.sp, color = pal.textSecondary)
+                    Text(tr("No local works yet"), fontSize = 14.sp, color = pal.textSecondary)
                     Spacer(Modifier.height(6.dp))
-                    Text("Shoot on camera or download from Album", fontSize = 12.sp, color = pal.textSecondary)
+                    Text(tr("Shoot on camera or download from Album"), fontSize = 12.sp, color = pal.textSecondary)
                 }
             }
         } else {
@@ -261,7 +260,7 @@ fun EditScreen(
                 scaleDown = 0.95f,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Event Center", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary)
+                    Text(tr("Event Center"), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary)
                     Spacer(Modifier.width(2.dp))
                     OImage(R.drawable.oi_arrow_small, 13.dp, tint = pal.iconTint)
                 }
@@ -271,7 +270,7 @@ fun EditScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = pal.textPrimary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(2.dp))
-                    Text("RTMP Live", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
+                    Text(tr("RTMP Live"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
                 }
             }
         }
@@ -290,7 +289,7 @@ fun EditScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CameraOutlineGlyph()
                     Spacer(Modifier.height(8.dp))
-                    Text("Create a Video", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
+                    Text(tr("Create a Video"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
                 }
             }
             Spacer(Modifier.width(14.dp))
@@ -303,7 +302,7 @@ fun EditScreen(
                         },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text("Create a Video", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
+                    Text(tr("Create a Video"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
                 }
                 Spacer(Modifier.height(12.dp))
                 Box(
@@ -311,7 +310,7 @@ fun EditScreen(
                         .clickable { onOpenDrafts() },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text("Drafts", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
+                    Text(tr("Drafts"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
                 }
             }
         }
@@ -327,8 +326,7 @@ fun EditScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(end = 20.dp).clickable { catIndex = idx },
                 ) {
-                    Text(
-                        label,
+                    Text(tr(label),
                         fontSize = 16.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         color = if (sel) pal.textPrimary else pal.textSecondary,
@@ -397,7 +395,7 @@ private fun TemplateCardItem(modifier: Modifier = Modifier, item: TplCard, onCli
                         .clip(RoundedCornerShape(4.dp)).background(OColors.NewRed),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("NEW", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, lineHeight = 8.sp)
+                    Text(tr("NEW"), color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, lineHeight = 8.sp)
                 }
             }
             val bakedTag = item.thumb == R.drawable.oi_tpl_2 || item.thumb == R.drawable.oi_tpl_3
@@ -410,13 +408,12 @@ private fun TemplateCardItem(modifier: Modifier = Modifier, item: TplCard, onCli
                 ) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(2.dp))
-                    Text(item.tag, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                    Text(tr(item.tag), color = Color.White, fontSize = 10.sp, maxLines = 1)
                 }
             }
         }
         Box(Modifier.height(33.dp), contentAlignment = Alignment.TopStart) {
-            Text(
-                item.title,
+            Text(tr(item.title),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = pal.textPrimary,
@@ -446,8 +443,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
                 .clip(RoundedCornerShape(16.dp)).background(pal.cardBg)
                 .padding(bottom = 20.dp),
         ) {
-            Text(
-                "Device Management",
+            Text(tr("Device Management"),
                 fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
                 modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 14.dp),
             )
@@ -476,7 +472,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
                             Spacer(Modifier.width(12.dp))
                             val tail = status.serialNumber.takeLast(6)
                             val name = ("${status.shortName} $tail").trim().ifBlank { "Insta360 Camera" }
-                            Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary, modifier = Modifier.weight(1f))
+                            Text(tr(name), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary, modifier = Modifier.weight(1f))
                             OImage(R.drawable.oi_me_chevron, 16.dp, tint = pal.iconTint)
                         }
                     }
@@ -489,7 +485,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OImage(R.drawable.oi_connect_icon, 20.dp, tint = pal.iconTint)
                             Spacer(Modifier.width(8.dp))
-                            Text("Connect Device", fontSize = 14.sp, color = pal.textPrimary)
+                            Text(tr("Connect Device"), fontSize = 14.sp, color = pal.textPrimary)
                         }
                     }
                 }
@@ -543,12 +539,17 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) {
-            Text(
-                "Theme",
+            Text(tr("Theme"),
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
             )
             KThemeSelector()
+
+            Text(tr("Language"),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
+                modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+            )
+            com.instalite.app.ui.components.KLanguageSelector()
         }
 
         Spacer(Modifier.height(14.dp))
@@ -559,8 +560,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
                 .clip(RoundedCornerShape(16.dp)).background(pal.cardBg)
                 .padding(vertical = 20.dp),
         ) {
-            Text(
-                "Smart Accessories",
+            Text(tr("Smart Accessories"),
                 fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
                 modifier = Modifier.padding(start = 16.dp, bottom = 14.dp),
             )
@@ -609,12 +609,12 @@ private fun MeFeatureCell(
                     Modifier.clip(RoundedCornerShape(50.dp)).background(OColors.Yellow)
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
-                    Text(badge, fontSize = 8.sp, color = Color(0xFF000000), fontWeight = FontWeight.Medium, lineHeight = 10.sp)
+                    Text(tr(badge), fontSize = 8.sp, color = Color(0xFF000000), fontWeight = FontWeight.Medium, lineHeight = 10.sp)
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 11.sp, color = pal.textPrimary, textAlign = TextAlign.Center, maxLines = 1)
+        Text(tr(title), fontSize = 11.sp, color = pal.textPrimary, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
@@ -635,7 +635,7 @@ private fun AccCard(icon: Int, label: String, onClick: () -> Unit) {
             )
         }
         Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 11.sp, color = pal.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr(label), fontSize = 11.sp, color = pal.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -648,7 +648,7 @@ private fun MeListRow(icon: Int, title: String, showDot: Boolean, onClick: () ->
     ) {
         OImage(icon, 20.dp, tint = pal.iconTint)
         Spacer(Modifier.width(6.dp))
-        Text(title, color = pal.textPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(tr(title), color = pal.textPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if (showDot) {
             Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(OColors.NewRed))
             Spacer(Modifier.width(14.dp))

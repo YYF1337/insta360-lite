@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.instalite.app.R
 import com.instalite.app.core.sdk.CameraSdk
+import com.instalite.app.core.i18n.tr
 
 /**
  * 1:1 clean-room replica of official v2.39.0 "Device found" bottom sheet
@@ -94,10 +95,9 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
                         .border(1.5.dp, Color(0xFF222222), CircleShape).clickable { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("?", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF222222))
+                    Text(tr("?"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF222222))
                 }
-                Text(
-                    "Device found",
+                Text(tr("Device found"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF000000),
@@ -133,9 +133,9 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
                     contentScale = ContentScale.Fit,
                 )
                 Spacer(Modifier.height(16.dp))
-                Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0D))
+                Text(tr(title), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0D))
                 Spacer(Modifier.height(8.dp))
-                Text("Ensure the device is turned on", fontSize = 13.sp, color = Color(0xFF8A8A8A))
+                Text(tr("Ensure the device is turned on"), fontSize = 13.sp, color = Color(0xFF8A8A8A))
 
                 Spacer(Modifier.height(18.dp))
                 PressBox(
@@ -151,12 +151,12 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
                     scaleDown = 0.95f,
                 ) {
                     Text(
-                        text = when {
+                        text =tr(when {
                             st.connecting -> "Connecting..."
                             st.scanning -> "Searching."
                             st.devices.isNotEmpty() || CameraSdk.onCameraHotspot(ctx) -> "Connect"
                             else -> "Retry"
-                        },
+                        }),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (busy) Color(0xFF9A8B4F) else Color(0xFF0F0F0D),
@@ -169,7 +169,7 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
                 Modifier.fillMaxWidth().padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Discovered devices", fontSize = 14.sp, color = Color(0xFF666666))
+                Text(tr("Discovered devices"), fontSize = 14.sp, color = Color(0xFF666666))
                 if (busy) {
                     Spacer(Modifier.width(8.dp))
                     CircularProgressIndicator(
@@ -193,19 +193,17 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(cleanDeviceLabel(label), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OColors.TextMain)
-                                Text("Tap to connect", fontSize = 12.sp, color = Color(0xFF8A8A8A))
+                                Text(tr(cleanDeviceLabel(label)), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OColors.TextMain)
+                                Text(tr("Tap to connect"), fontSize = 12.sp, color = Color(0xFF8A8A8A))
                             }
-                            Text(
-                                if (st.connecting) "Connecting" else "Connect",
+                            Text(tr(if (st.connecting) "Connecting" else "Connect"),
                                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB89600),
                             )
                         }
                     }
                 }
             } else if (st.message.isNotBlank()) {
-                Text(
-                    st.message,
+                Text(tr(st.message),
                     fontSize = 12.sp,
                     color = Color(0xFF999999),
                     textAlign = TextAlign.Center,

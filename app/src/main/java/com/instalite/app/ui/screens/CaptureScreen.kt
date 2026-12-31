@@ -92,6 +92,8 @@ import com.instalite.app.ui.components.OImage
 import com.instalite.app.ui.components.PressBox
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.instalite.app.core.i18n.tr
+import com.instalite.app.core.i18n.trStatic
 
 private val C_Bg = Color(0xFF000000)
 private val C_Panel = Color(0xFF161616)
@@ -309,8 +311,8 @@ private fun CaptureLiveScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(topT, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 10.sp)
-                            Text(botT, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 10.sp)
+                            Text(tr(topT), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 10.sp)
+                            Text(tr(botT), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 10.sp)
                         }
                     }
                 } else {
@@ -319,7 +321,7 @@ private fun CaptureLiveScreen(
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(photoRatioLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 12.sp)
+                        Text(tr(photoRatioLabel), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 12.sp)
                     }
                 }
             }
@@ -361,8 +363,7 @@ private fun CaptureLiveScreen(
                             },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                label,
+                            Text(tr(label),
                                 color = if (sel) Color.Black else Color.White,
                                 fontSize = if (label == "Single-Lens") 13.sp else 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -391,22 +392,21 @@ private fun CaptureLiveScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OImage(R.drawable.oi_sd_icon, 20.dp)
                 Spacer(Modifier.width(4.dp))
-                Text(storageLabel, color = Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(tr(storageLabel), color = Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OImage(R.drawable.oi_battery_icon, 20.dp)
                 Spacer(Modifier.width(4.dp))
-                Text("$battery%", color = Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(tr("$battery%"), color = Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             if (cs.selfTimer > 0) {
-                Text("Timer ${cs.selfTimer}s", color = OColors.Yellow, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(tr("Timer ${cs.selfTimer}s"), color = OColors.Yellow, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
 
         // capture_tip_low_resolution: 16sp centered white
-        Text(
-            "Preview is compressed",
+        Text(tr("Preview is compressed"),
             color = Color.White,
             fontSize = 16.sp,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 249.67.dp),
@@ -441,8 +441,7 @@ private fun CaptureLiveScreen(
                         contentScale = ContentScale.Fit,
                     )
                 }
-                Text(
-                    if (hOn) "ON" else "OFF",
+                Text(tr(if (hOn) "ON" else "OFF"),
                     color = if (hOn) OColors.Yellow else Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -461,14 +460,14 @@ private fun CaptureLiveScreen(
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
                 Spacer(Modifier.width(6.dp))
-                Text(formatSec(cs.recordSeconds), color = Color.White, fontSize = 16.sp)
+                Text(tr(formatSec(cs.recordSeconds)), color = Color.White, fontSize = 16.sp)
             }
         } else if (cs.isWorking && !cs.isPhoto) {
             Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 164.dp)
                     .clip(RoundedCornerShape(90.dp)).background(OColors.CircleBtn).padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
-                Text("Processing", color = Color.White, fontSize = 13.sp)
+                Text(tr("Processing"), color = Color.White, fontSize = 13.sp)
             }
         }
 
@@ -483,7 +482,7 @@ private fun CaptureLiveScreen(
                         Icon(Icons.Filled.Star, null, tint = Color(0xFF333333), modifier = Modifier.size(28.dp))
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("Process photo, please wait...", color = Color.White, fontSize = 14.sp)
+                    Text(tr("Process photo, please wait..."), color = Color.White, fontSize = 14.sp)
                 }
             }
         }
@@ -545,9 +544,9 @@ private fun CaptureLiveScreen(
                     onClick = { inlineOpen = false; sheet = "ev" },
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (cs.exposureAuto) "AUTO" else "MAN", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp)
+                        Text(tr(if (cs.exposureAuto) "AUTO" else "MAN"), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp)
                         Box(Modifier.background(Color.White, RoundedCornerShape(1.dp)).padding(horizontal = 2.dp)) {
-                            Text("MODE", color = Color.Black, fontSize = 6.sp, fontWeight = FontWeight.Bold, lineHeight = 7.sp)
+                            Text(tr("MODE"), color = Color.Black, fontSize = 6.sp, fontWeight = FontWeight.Bold, lineHeight = 7.sp)
                         }
                     }
                 }
@@ -588,8 +587,7 @@ private fun CaptureLiveScreen(
                         ) { CaptureController.switchFunctionMode(fm) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            label,
+                        Text(tr(label),
                             color = if (sel) OColors.Yellow else Color.White,
                             fontSize = if (sel) 16.sp else 14.sp,
                             fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
@@ -690,8 +688,7 @@ private fun InlineParamPanel(state: CaptureUiState) {
         ) {
             tabs.forEach { t ->
                 val sel = tab == t
-                Text(
-                    if (t == "Stab" && state.stabOptions.isEmpty()) "Horizon" else t,
+                Text(tr(if (t == "Stab" && state.stabOptions.isEmpty()) "Horizon" else t),
                     color = if (sel) OColors.Yellow else OColors.White80,
                     fontSize = 12.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
@@ -699,8 +696,7 @@ private fun InlineParamPanel(state: CaptureUiState) {
                 )
             }
             if (tab in listOf("EV", "WB", "ISO")) {
-                Text(
-                    if (state.exposureAuto) "Auto ✓" else "Auto",
+                Text(tr(if (state.exposureAuto) "Auto ✓" else "Auto"),
                     color = if (state.exposureAuto) OColors.Yellow else OColors.White80,
                     fontSize = 12.sp,
                     modifier = Modifier.clickable { CaptureController.setExposureAuto(true) }.padding(vertical = 2.dp),
@@ -728,7 +724,7 @@ private fun InlineParamPanel(state: CaptureUiState) {
         }
 
         if (options.isEmpty()) {
-            Text("Options unavailable in current mode", color = OColors.White40, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            Text(tr("Options unavailable in current mode"), color = OColors.White40, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         } else {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -739,8 +735,7 @@ private fun InlineParamPanel(state: CaptureUiState) {
                         Modifier.width(104.dp).height(32.dp).clickable { act() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            label,
+                        Text(tr(label),
                             color = if (sel) Color.White else OColors.White80,
                             fontSize = if (label.length > 8) 13.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -810,8 +805,7 @@ private val LensChipShape = RoundedCornerShape(16.dp)
 
 @Composable
 private fun SmallLensChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
+    Text(tr(text),
         color = if (selected) Color.Black else C_Text,
         fontSize = 13.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -872,7 +866,7 @@ private fun ModeSheet(current: FunctionMode, supported: List<FunctionMode>, onDi
                             contentAlignment = Alignment.Center,
                         ) { Icon(modeIcon(fm), label, tint = if (sel) Color.Black else C_Text) }
                         Spacer(Modifier.height(8.dp))
-                        Text(label, color = if (sel) C_Accent else C_Text, fontSize = 12.sp, textAlign = TextAlign.Center)
+                        Text(tr(label), color = if (sel) C_Accent else C_Text, fontSize = 12.sp, textAlign = TextAlign.Center)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -892,8 +886,7 @@ private fun ExposurePanel(state: CaptureUiState, onDismiss: () -> Unit) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tabs.forEach { t ->
                     val sel = tab == t
-                    Text(
-                        (if (t == "Stab" && state.stabOptions.isEmpty()) "Horizon" else t), color = if (sel) Color.Black else C_Text, fontSize = 12.sp,
+                    Text(tr((if (t == "Stab" && state.stabOptions.isEmpty()) "Horizon" else t)), color = if (sel) Color.Black else C_Text, fontSize = 12.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.background(if (sel) C_Accent else C_PanelHigh, RoundedCornerShape(14.dp))
                             .clickable { tab = t }.padding(horizontal = 9.dp, vertical = 7.dp),
@@ -941,9 +934,9 @@ private fun ExposurePanel(state: CaptureUiState, onDismiss: () -> Unit) {
             "Stab" -> if (state.stabOptions.isNotEmpty()) stabShortLabel(state.stabLevel) else if (state.horizonOn) "ON" else "OFF"
             else -> state.colorMode.name
         }
-        Text("Current: $currentText", color = C_Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 12.dp))
+        Text(tr("Current: $currentText"), color = C_Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 12.dp))
         if (values.isEmpty()) {
-            Text("Options not available for this mode yet — switch mode or pull to refresh.", color = C_Dim, fontSize = 13.sp)
+            Text(tr("Options not available for this mode yet — switch mode or pull to refresh."), color = C_Dim, fontSize = 13.sp)
         } else {
             values.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -955,7 +948,7 @@ private fun ExposurePanel(state: CaptureUiState, onDismiss: () -> Unit) {
                                 .clickable { act() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, color = if (isSelChip) Color.Black else C_Text, fontSize = 12.sp, maxLines = 1)
+                            Text(tr(label), color = if (isSelChip) Color.Black else C_Text, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -971,9 +964,9 @@ private fun PhotoSizePanel(state: CaptureUiState, onDismiss: () -> Unit, onPick:
         state.photoResOptions.distinct().sortedWith(compareByDescending { it.name })
     }
     SheetScrim(onDismiss) {
-        Text("Photo Size & Aspect Ratio", color = C_Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), textAlign = TextAlign.Center)
+        Text(tr("Photo Size & Aspect Ratio"), color = C_Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), textAlign = TextAlign.Center)
         if (state.photoSizeOptions.isNotEmpty()) {
-            Text("Aspect Ratio", color = C_Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text(tr("Aspect Ratio"), color = C_Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.photoSizeOptions.forEach { ps ->
                     val label = when (ps.name) {
@@ -985,8 +978,7 @@ private fun PhotoSizePanel(state: CaptureUiState, onDismiss: () -> Unit, onPick:
                         else -> ps.name.removePrefix("SIZE_")
                     }
                     val sel = state.photoSize == ps
-                    Text(
-                        label,
+                    Text(tr(label),
                         color = if (sel) Color.Black else C_Text,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -998,10 +990,10 @@ private fun PhotoSizePanel(state: CaptureUiState, onDismiss: () -> Unit, onPick:
             }
         }
         if (list.isNotEmpty()) {
-            Text("Resolution", color = C_Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+            Text(tr("Resolution"), color = C_Dim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
         }
         if (list.isEmpty() && state.photoSizeOptions.isEmpty()) {
-            Text("Photo size options are not available in current lens/mode.", color = C_Dim, fontSize = 13.sp)
+            Text(tr("Photo size options are not available in current lens/mode."), color = C_Dim, fontSize = 13.sp)
         }
         list.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1018,8 +1010,8 @@ private fun PhotoSizePanel(state: CaptureUiState, onDismiss: () -> Unit, onPick:
                             .padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(mp, color = if (sel) Color.Black else C_Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(sub, color = if (sel) Color.Black else C_Dim, fontSize = 10.sp, maxLines = 1)
+                        Text(tr(mp), color = if (sel) Color.Black else C_Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(tr(sub), color = if (sel) Color.Black else C_Dim, fontSize = 10.sp, maxLines = 1)
                     }
                 }
                 repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1040,9 +1032,9 @@ private fun ResolutionPanel(state: CaptureUiState, ratioOnly: Boolean, onDismiss
         filtered.distinctBy { "${it.width}x${it.height}@${it.fps}" }.sortedWith(compareByDescending<RecordResolution> { it.height }.thenByDescending { it.fps })
     }
     SheetScrim(onDismiss) {
-        Text(if (ratioOnly) "Resolution (current ratio)" else "Resolution & Frame Rate", color = C_Text, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), textAlign = TextAlign.Center)
+        Text(tr(if (ratioOnly) "Resolution (current ratio)" else "Resolution & Frame Rate"), color = C_Text, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), textAlign = TextAlign.Center)
         if (list.isEmpty()) {
-            Text("Switch to Video mode to load supported video resolutions.", color = C_Dim, fontSize = 13.sp)
+            Text(tr("Switch to Video mode to load supported video resolutions."), color = C_Dim, fontSize = 13.sp)
         }
         list.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1053,7 +1045,7 @@ private fun ResolutionPanel(state: CaptureUiState, ratioOnly: Boolean, onDismiss
                             .background(if (sel) Color.White else C_PanelHigh).clickable { onPick(r) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("${r.width}×${r.height} ${r.fps}fps", color = if (sel) Color.Black else C_Text, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+                        Text(tr("${r.width}×${r.height} ${r.fps}fps"), color = if (sel) Color.Black else C_Text, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1068,21 +1060,20 @@ private fun MenuPanel(onDismiss: () -> Unit, onOpenLiveStream: () -> Unit, onOpe
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ctx = LocalContext.current
     SheetScrim(onDismiss) {
-        Text("Camera Menu", color = C_Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+        Text(tr("Camera Menu"), color = C_Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
         listOf(
             "RTMP Live Stream" to { onOpenLiveStream() },
             "Wi-Fi / Camera Settings" to { onOpenWifi() },
             "Calibrate Gyroscope (keep camera still)" to {
                 scope.launch {
                     val r = DeviceTools.calibrateGyro()
-                    android.widget.Toast.makeText(ctx, r.getOrElse { it.message ?: "Failed" }, android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Failed" }), android.widget.Toast.LENGTH_SHORT).show()
                 }
                 onDismiss()
             },
             "Disconnect Camera" to { onDisconnect() },
         ).forEach { (label, action) ->
-            Text(
-                label, color = if (label.startsWith("Disconnect")) C_Red else C_Text, fontSize = 14.sp,
+            Text(tr(label), color = if (label.startsWith("Disconnect")) C_Red else C_Text, fontSize = 14.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(C_PanelHigh, RoundedCornerShape(10.dp))
                     .clickable { action() }.padding(horizontal = 14.dp, vertical = 14.dp),
             )

@@ -93,6 +93,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.instalite.app.core.i18n.tr
+import com.instalite.app.core.i18n.trStatic
 
 @Composable
 fun WatermarkSettingsScreen(onBack: () -> Unit) {
@@ -112,7 +114,7 @@ fun WatermarkSettingsScreen(onBack: () -> Unit) {
                 VideoEditEngine.updateProject { it.copy(watermarkText = t.take(40)) }
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Watermark text", color = KDim) },
+            label = { Text(tr("Watermark text"), color = KDim) },
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
         )
         KToggleRow("Show date/time with watermark", "Appended below custom text", settings.watermarkShowTime) { on ->
@@ -123,8 +125,7 @@ fun WatermarkSettingsScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (key, label) ->
                     val sel = settings.watermarkCorner == key
-                    Text(
-                        label, color = if (sel) Color.Black else KText, fontSize = 13.sp,
+                    Text(tr(label), color = if (sel) Color.Black else KText, fontSize = 13.sp,
                         modifier = Modifier.weight(1f).background(if (sel) KAccent else KPanel, RoundedCornerShape(10.dp))
                             .clickable { SettingsPrefs.update { it.copy(watermarkCorner = key) } }
                             .padding(vertical = 10.dp), textAlign = TextAlign.Center,
@@ -144,15 +145,15 @@ fun WatermarkSettingsScreen(onBack: () -> Unit) {
                     else -> Alignment.BottomEnd
                 }
                 Column(Modifier.align(align).padding(14.dp), horizontalAlignment = if (settings.watermarkCorner.endsWith("Left")) Alignment.Start else Alignment.End) {
-                    Text(settings.watermarkText.ifBlank { "Insta360 Lite" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(tr(settings.watermarkText.ifBlank { "Insta360 Lite" }), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     if (settings.watermarkShowTime) {
-                        Text(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()), color = Color(0xDDFFFFFF), fontSize = 11.sp)
+                        Text(tr(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())), color = Color(0xDDFFFFFF), fontSize = 11.sp)
                     }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text("Watermarks are rendered locally into MP4 exports. The custom text and toggle also sync to the Edit page project.", color = KDim, fontSize = 12.sp)
+        Text(tr("Watermarks are rendered locally into MP4 exports. The custom text and toggle also sync to the Edit page project."), color = KDim, fontSize = 12.sp)
     }
 }
 
@@ -185,17 +186,17 @@ fun GpsActivityStatsScreen(onBack: () -> Unit) {
         KSectionTitle("Current Motion")
         Box(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(14.dp)).padding(20.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("%.1f".format(gps.speedKmh), color = KText, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-                Text("km/h · Max %.1f km/h".format(gps.maxSpeedKmh), color = KDim, fontSize = 12.sp)
+                Text(tr("%.1f".format(gps.speedKmh)), color = KText, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+                Text(tr("km/h · Max %.1f km/h".format(gps.maxSpeedKmh)), color = KDim, fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("%.2f km".format(gps.distanceKm), color = KAccent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        Text("Distance", color = KDim, fontSize = 11.sp)
+                        Text(tr("%.2f km".format(gps.distanceKm)), color = KAccent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(tr("Distance"), color = KDim, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("%02d:%02d:%02d".format(gps.durationSec / 3600, gps.durationSec % 3600 / 60, gps.durationSec % 60), color = KText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        Text("Duration", color = KDim, fontSize = 11.sp)
+                        Text(tr("%02d:%02d:%02d".format(gps.durationSec / 3600, gps.durationSec % 3600 / 60, gps.durationSec % 60)), color = KText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text(tr("Duration"), color = KDim, fontSize = 11.sp)
                     }
                 }
             }
@@ -219,12 +220,12 @@ fun GpsActivityStatsScreen(onBack: () -> Unit) {
         }
 
         KSectionTitle("History (${history.size})")
-        if (history.isEmpty()) Text("No recorded GPS sessions yet. Start track recording during an activity.", color = KDim, fontSize = 12.sp)
+        if (history.isEmpty()) Text(tr("No recorded GPS sessions yet. Start track recording during an activity."), color = KDim, fontSize = 12.sp)
         history.forEach { s ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(10.dp)).padding(14.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(s.dateText, color = KText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("%.2f km · %d min · avg %.1f km/h · max %.1f km/h".format(s.distanceKm, s.durationSec / 60, s.avgSpeedKmh, s.maxSpeedKmh), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(tr(s.dateText), color = KText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(tr("%.2f km · %d min · avg %.1f km/h · max %.1f km/h".format(s.distanceKm, s.durationSec / 60, s.avgSpeedKmh, s.maxSpeedKmh)), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -329,11 +330,11 @@ fun AccessoriesScreen(onBack: () -> Unit) {
     }
 
     PageShell("Smart Accessories", onBack, right = {
-        Text(if (scanning) "Stop" else "Scan", color = KAccent, fontSize = 14.sp, modifier = Modifier.clickable {
+        Text(tr(if (scanning) "Stop" else "Scan"), color = KAccent, fontSize = 14.sp, modifier = Modifier.clickable {
             if (scanning) stopScanSafe() else startScanSafe()
         })
     }) {
-        Text(statusMsg, color = KDim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        Text(tr(statusMsg), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         KNavRow("System Bluetooth settings", "Camera connects via Find device in Capture; accessories pair in system Bluetooth") {
             ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
         }
@@ -357,16 +358,15 @@ fun AccessoriesScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(p.name, color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("${p.address} · ${p.rssi} dBm · ${if (bonded) "Paired" else "Not paired"}", color = KDim, fontSize = 11.sp)
+                    Text(tr(p.name), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(tr("${p.address} · ${p.rssi} dBm · ${if (bonded) "Paired" else "Not paired"}"), color = KDim, fontSize = 11.sp)
                 }
                 if (!bonded) {
-                    Text(
-                        "Pair", color = KAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    Text(tr("Pair"), color = KAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.clickable {
                             runCatching {
                                 val ok = p.device.createBond()
-                                Toast.makeText(ctx, if (ok) "Pairing request sent for ${p.name}" else "Pairing request failed", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, trStatic(if (ok) "Pairing request sent for ${p.name}" else "Pairing request failed"), Toast.LENGTH_SHORT).show()
                             }
                         }.padding(horizontal = 8.dp, vertical = 6.dp),
                     )
@@ -403,14 +403,14 @@ fun AutoBackupScreen(onBack: () -> Unit) {
             lib.downloads.entries.forEach { (k, p) ->
                 val e = MediaLibrary.findEntry(k)
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(10.dp)).padding(12.dp)) {
-                    Text(e?.fileName ?: k, color = KText, fontSize = 12.sp, maxLines = 1)
+                    Text(tr(e?.fileName ?: k), color = KText, fontSize = 12.sp, maxLines = 1)
                     LinearProgressIndicator(progress = { p.fraction }, color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                    Text("${p.percent}%", color = KDim, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text(tr("${p.percent}%"), color = KDim, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text("Downloaded files are stored in the app's media workspace and also copied to system Gallery under Movies/InstaLite or Pictures/InstaLite.", color = KDim, fontSize = 12.sp)
+        Text(tr("Downloaded files are stored in the app's media workspace and also copied to system Gallery under Movies/InstaLite or Pictures/InstaLite."), color = KDim, fontSize = 12.sp)
     }
 }
 
@@ -432,7 +432,7 @@ fun FirmwareUpdateScreen(onBack: () -> Unit) {
                 val f = withContext(Dispatchers.IO) { MediaStoreUtils.copyUriToCache(ctx, uri, "fw_pkg_", ".bin") }
                 fwFile = f
                 copying = false
-                if (f == null) Toast.makeText(ctx, "Could not read selected firmware file", Toast.LENGTH_SHORT).show()
+                if (f == null) Toast.makeText(ctx, trStatic("Could not read selected firmware file"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -451,8 +451,7 @@ fun FirmwareUpdateScreen(onBack: () -> Unit) {
         KKeyValueRow("Battery", if (st.connected) "${st.battery}%" else "—")
 
         Spacer(Modifier.height(14.dp))
-        Text(
-            "Select an official Insta360 firmware package (.bin) from your phone storage. This app does not download unofficial firmware over the network.",
+        Text(tr("Select an official Insta360 firmware package (.bin) from your phone storage. This app does not download unofficial firmware over the network."),
             color = KDim, fontSize = 12.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -472,18 +471,18 @@ fun FirmwareUpdateScreen(onBack: () -> Unit) {
         if (act.busy || act.progress != null) {
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                Text(act.label, color = KText, fontSize = 13.sp)
+                Text(tr(act.label), color = KText, fontSize = 13.sp)
                 LinearProgressIndicator(
                     progress = { (act.progress ?: 0f).coerceIn(0f, 1f) },
                     color = KAccent, trackColor = KPanelHigh,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
-                Text("${((act.progress ?: 0f) * 100).toInt()}%", color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(tr("${((act.progress ?: 0f) * 100).toInt()}%"), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
         if (!act.lastResult.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(act.lastResult ?: "", color = KAccent, fontSize = 13.sp)
+            Text(tr(act.lastResult ?: ""), color = KAccent, fontSize = 13.sp)
         }
     }
 
@@ -497,7 +496,7 @@ fun FirmwareUpdateScreen(onBack: () -> Unit) {
             onConfirm = {
                 if (f != null) {
                     if (st.battery in 1..49 && !st.charging) {
-                        Toast.makeText(ctx, "Battery is ${st.battery}%. Charge above 50% or connect external power first.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx, trStatic("Battery is ${st.battery}%. Charge above 50% or connect external power first."), Toast.LENGTH_LONG).show()
                     } else {
                         scope.launch {
                             DeviceTools.upgradeFirmware(f.absolutePath) { }
@@ -537,9 +536,9 @@ fun AboutScreen(onBack: () -> Unit) {
                 contentScale = ContentScale.Fit,
             )
             Spacer(Modifier.height(12.dp))
-            Text(appLabel, color = KText, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(tr(appLabel), color = KText, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
-            Text("Version $versionName ($versionCode)", color = KDim, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(tr("Version $versionName ($versionCode)"), color = KDim, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
 
         KSectionTitle("Application")
@@ -564,8 +563,8 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("L3YF (@YYF1337)", color = KText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Author · github.com/YYF1337", color = KDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("L3YF (@YYF1337)"), color = KText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Author · github.com/YYF1337"), color = KDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = KDim)
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.instalite.app.core.data.SettingsPrefs
 import com.instalite.app.ui.theme.LocalAppPalette
+import com.instalite.app.core.i18n.tr
 
 val KBg: Color @Composable get() = LocalAppPalette.current.pageBg
 val KPanel: Color @Composable get() = LocalAppPalette.current.cardBg
@@ -53,8 +54,7 @@ fun PageShell(
                 Icons.Filled.ArrowBack, "Back", tint = KText,
                 modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onBack() },
             )
-            Text(
-                title, color = KText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            Text(tr(title), color = KText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center),
                 maxLines = 1,
             )
@@ -77,8 +77,7 @@ fun PageShell(
 
 @Composable
 fun KSectionTitle(text: String) {
-    Text(
-        text, color = KDim, fontSize = 12.sp,
+    Text(tr(text), color = KDim, fontSize = 12.sp,
         modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
     )
 }
@@ -91,10 +90,10 @@ fun KNavRow(label: String, subtitle: String = "", onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = KText, fontSize = 15.sp)
+            Text(tr(label), color = KText, fontSize = 15.sp)
             if (subtitle.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = KDim, fontSize = 12.sp)
+                Text(tr(subtitle), color = KDim, fontSize = 12.sp)
             }
         }
         Icon(Icons.Filled.KeyboardArrowRight, null, tint = KDim)
@@ -108,8 +107,8 @@ fun KKeyValueRow(key: String, value: String) {
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(key, color = KDim, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(value, color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        Text(tr(key), color = KDim, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(tr(value), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }
 
@@ -121,8 +120,8 @@ fun KToggleRow(label: String, subtitle: String = "", checked: Boolean, onChange:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = KText, fontSize = 15.sp)
-            if (subtitle.isNotEmpty()) Text(subtitle, color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(tr(label), color = KText, fontSize = 15.sp)
+            if (subtitle.isNotEmpty()) Text(tr(subtitle), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
         }
         Switch(
             checked = checked,
@@ -152,7 +151,7 @@ fun KButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = tru
         ),
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(12.dp),
-    ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(tr(label), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
@@ -160,15 +159,15 @@ fun KConfirmDialog(title: String, message: String, confirmText: String = "Confir
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = KPanel,
-        title = { Text(title, color = KText) },
-        text = { Text(message, color = KDim, fontSize = 14.sp) },
+        title = { Text(tr(title), color = KText) },
+        text = { Text(tr(message), color = KDim, fontSize = 14.sp) },
         confirmButton = {
             TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(confirmText, color = if (danger) KRed else LocalAppPalette.current.accentText)
+                Text(tr(confirmText), color = if (danger) KRed else LocalAppPalette.current.accentText)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = KDim) }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel"), color = KDim) }
         },
     )
 }
@@ -200,8 +199,7 @@ fun KThemeSelector() {
                         .clickable { SettingsPrefs.update { s -> s.copy(themeMode = key) } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        label,
+                    Text(tr(label),
                         color = if (sel) pal.onAccent else pal.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
@@ -211,6 +209,48 @@ fun KThemeSelector() {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(currentDesc, color = pal.textSecondary, fontSize = 12.sp)
+        Text(tr(currentDesc), color = pal.textSecondary, fontSize = 12.sp)
+    }
+}
+
+/**
+ * Reusable Follow System / Chinese / English language selector.
+ */
+@Composable
+fun KLanguageSelector() {
+    val pal = LocalAppPalette.current
+    val settings by SettingsPrefs.state.collectAsState()
+    val options = listOf(
+        Triple("System", "Follow System", "Matches phone system language automatically"),
+        Triple("Chinese", "中文", "UI and prompts in Simplified Chinese"),
+        Triple("English", "English", "UI and prompts in English"),
+    )
+    val currentDesc = options.firstOrNull { it.first == settings.languageMode }?.third ?: options.first().third
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .background(KPanel, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (key, label, _) ->
+                val sel = settings.languageMode == key
+                Box(
+                    Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (sel) KAccent else pal.cardAltBg)
+                        .clickable { SettingsPrefs.update { s -> s.copy(languageMode = key) } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tr(label),
+                        color = if (sel) pal.onAccent else pal.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(tr(currentDesc), color = pal.textSecondary, fontSize = 12.sp)
     }
 }

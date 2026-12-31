@@ -15,6 +15,7 @@ data class AppSettings(
     val watermarkCorner: String = "BottomRight",
     val autoDownloadOnConnect: Boolean = false,
     val themeMode: String = "System", // "System" / "Light" / "Dark"
+    val languageMode: String = "System", // "System" / "Chinese" / "English"
 )
 
 object SettingsPrefs {
@@ -38,6 +39,7 @@ object SettingsPrefs {
             watermarkCorner = p.getString("wm_corner", "BottomRight") ?: "BottomRight",
             autoDownloadOnConnect = p.getBoolean("auto_dl", false),
             themeMode = p.getString("theme_mode", "System") ?: "System",
+            languageMode = p.getString("language_mode", "System") ?: "System",
         )
     }
 
@@ -55,6 +57,7 @@ object SettingsPrefs {
             putString("wm_corner", next.watermarkCorner)
             putBoolean("auto_dl", next.autoDownloadOnConnect)
             putString("theme_mode", next.themeMode)
+            putString("language_mode", next.languageMode)
             apply()
         }
     }

@@ -51,6 +51,7 @@ import com.instalite.app.core.sdk.CameraSdk
 import com.instalite.app.ui.components.KConfirmDialog
 import com.instalite.app.ui.components.OColors
 import com.instalite.app.ui.components.OImage
+import com.instalite.app.core.i18n.tr
 
 /**
  * 1:1 clean-room replica of official album2_* layout (v2.39.0):
@@ -89,13 +90,11 @@ fun LibraryScreenBody(
                         },
                         contentAlignment = Alignment.CenterStart,
                     ) { OImage(R.drawable.oi_album_close, 20.dp, tint = Color.White) }
-                    Text(
-                        "${lib.selectedKeys.size} selected",
+                    Text(tr("${lib.selectedKeys.size} selected"),
                         color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
-                    Text(
-                        "Select all", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    Text(tr("Select all"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable { MediaLibrary.toggleSelectAllInView(topTab) }.padding(start = 12.dp),
                     )
                 }
@@ -105,8 +104,7 @@ fun LibraryScreenBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     topTabs.forEachIndexed { i, s ->
-                        Text(
-                            s,
+                        Text(tr(s),
                             color = if (topTab == i) Color.White else OColors.White56,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 16.sp,
@@ -143,8 +141,7 @@ fun LibraryScreenBody(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(end = 18.dp).clickable { MediaLibrary.setFilter(idx) },
                         ) {
-                            Text(
-                                label,
+                            Text(tr(label),
                                 color = if (sel) Color.White else OColors.White40,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -166,7 +163,7 @@ fun LibraryScreenBody(
                     DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }, modifier = Modifier.background(Color(0xFF222222))) {
                         listOf("All" to 0, "360 / Spatial" to 1, "Favorites" to 2, "Videos" to 3, "Photos" to 4).forEach { (t, idx) ->
                             DropdownMenuItem(
-                                text = { Text(t, color = Color.White, fontSize = 13.sp) },
+                                text = { Text(tr(t), color = Color.White, fontSize = 13.sp) },
                                 onClick = { MediaLibrary.setFilter(idx); filterMenu = false },
                             )
                         }
@@ -185,14 +182,14 @@ fun LibraryScreenBody(
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyBoxOutline()
                         Spacer(Modifier.height(12.dp))
-                        Text("No content available", color = OColors.White40, fontSize = 14.sp)
+                        Text(tr("No content available"), color = OColors.White40, fontSize = 14.sp)
                         Spacer(Modifier.height(20.dp))
                         Box(
                             Modifier.clip(RoundedCornerShape(22.dp)).background(OColors.Yellow)
                                 .clickable { NavBus.deviceSheetRequests.intValue++ }
                                 .padding(horizontal = 22.dp, vertical = 10.dp),
                         ) {
-                            Text("Connect Camera", color = OColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Connect Camera"), color = OColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -200,14 +197,14 @@ fun LibraryScreenBody(
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = OColors.Yellow, strokeWidth = 2.dp)
                         Spacer(Modifier.height(12.dp))
-                        Text("Loading media…", color = OColors.White40, fontSize = 13.sp)
+                        Text(tr("Loading media…"), color = OColors.White40, fontSize = 13.sp)
                     }
                 }
                 items.isEmpty() -> {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyBoxOutline()
                         Spacer(Modifier.height(12.dp))
-                        Text("No content available", color = OColors.White40, fontSize = 14.sp)
+                        Text(tr("No content available"), color = OColors.White40, fontSize = 14.sp)
                     }
                 }
                 viewMode == 0 -> {
@@ -243,7 +240,7 @@ fun LibraryScreenBody(
                             ) {
                                 Box(Modifier.width(48.dp).height(0.5.dp).background(Color(0x33FFFFFF)))
                                 Spacer(Modifier.width(10.dp))
-                                Text("${items.size} file(s)", color = OColors.White40, fontSize = 12.sp)
+                                Text(tr("${items.size} file(s)"), color = OColors.White40, fontSize = 12.sp)
                                 Spacer(Modifier.width(10.dp))
                                 Box(Modifier.width(48.dp).height(0.5.dp).background(Color(0x33FFFFFF)))
                             }
@@ -255,7 +252,7 @@ fun LibraryScreenBody(
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                         grouped.forEach { (day, list) ->
                             item(key = "h_$day") {
-                                Text(day, color = OColors.White56, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                                Text(tr(day), color = OColors.White56, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                             }
                             items(list, key = { it.key }) { entry ->
                                 Row(
@@ -267,12 +264,12 @@ fun LibraryScreenBody(
                                     ThumbBox(entry, Modifier.size(64.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(entry.fileName.take(28), color = Color.White, fontSize = 13.sp, maxLines = 1)
-                                        Text("${entry.dateText.takeLast(5)} · ${if (entry.isVideo) entry.durationText else "${entry.width}×${entry.height}"}", color = OColors.White56, fontSize = 12.sp)
+                                        Text(tr(entry.fileName.take(28)), color = Color.White, fontSize = 13.sp, maxLines = 1)
+                                        Text(tr("${entry.dateText.takeLast(5)} · ${if (entry.isVideo) entry.durationText else "${entry.width}×${entry.height}"}"), color = OColors.White56, fontSize = 12.sp)
                                         val p = lib.downloads[entry.key]
                                         if (p != null) LinearProgressIndicator(progress = { p.fraction }, color = OColors.Yellow, trackColor = Color(0xFF262626), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                                     }
-                                    Text(if (entry.isLocal) "Local" else entry.sizeText, color = OColors.White56, fontSize = 11.sp)
+                                    Text(tr(if (entry.isLocal) "Local" else entry.sizeText), color = OColors.White56, fontSize = 11.sp)
                                 }
                             }
                         }
@@ -312,8 +309,7 @@ fun LibraryScreenBody(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        "Download (${lib.selectedKeys.size})",
+                    Text(tr("Download (${lib.selectedKeys.size})"),
                         color = OColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable(enabled = lib.selectedKeys.isNotEmpty()) {
                             lib.selectedKeys.forEach { MediaLibrary.download(it) }
@@ -321,15 +317,13 @@ fun LibraryScreenBody(
                             selecting = false
                         }.padding(8.dp),
                     )
-                    Text(
-                        "Delete",
+                    Text(tr("Delete"),
                         color = OColors.Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable(enabled = lib.selectedKeys.isNotEmpty()) {
                             confirmBatchDelete = true
                         }.padding(8.dp),
                     )
-                    Text(
-                        "Done",
+                    Text(tr("Done"),
                         color = Color.White, fontSize = 14.sp,
                         modifier = Modifier.clickable {
                             selecting = false
@@ -410,8 +404,7 @@ private fun MediaGridCell(
 
         // item_tv_duration: 12sp white bottom-end with shadow, marginEnd 5dp
         if (entry.isVideo && entry.durationMs > 0) {
-            Text(
-                entry.durationText,
+            Text(tr(entry.durationText),
                 color = Color.White,
                 fontSize = 12.sp,
                 style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 6f)),
@@ -429,8 +422,7 @@ private fun MediaGridCell(
         }
 
         if (entry.modeTag.isNotEmpty() && entry.isPanorama) {
-            Text(
-                "360", color = Color.White, fontSize = 9.sp,
+            Text(tr("360"), color = Color.White, fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0x66000000), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
             )
         }
@@ -443,7 +435,7 @@ private fun MediaGridCell(
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(36.dp),
                 )
-                Text("${progress.percent}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("${progress.percent}%"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         } else if (!entry.isLocal && !MediaLibrary.isDownloaded(entry)) {
             Box(
@@ -451,7 +443,7 @@ private fun MediaGridCell(
                     .clickable { MediaLibrary.download(entry.key) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("↓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(tr("↓"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
 

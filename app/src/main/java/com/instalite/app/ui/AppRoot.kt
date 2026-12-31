@@ -70,6 +70,8 @@ import com.instalite.app.ui.screens.MeScreen
 import com.instalite.app.ui.screens.StorageScreen
 import com.instalite.app.ui.screens.WatermarkSettingsScreen
 import kotlinx.coroutines.launch
+import com.instalite.app.core.i18n.tr
+import com.instalite.app.core.i18n.trStatic
 
 enum class Tab(val label: String) {
     Home("Home"),
@@ -135,7 +137,7 @@ fun AppRoot() {
                 val prev = lastToastAt[msg] ?: 0L
                 if (now - prev > 4_000L) {
                     lastToastAt[msg] = now
-                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, trStatic(msg), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -375,7 +377,7 @@ private fun TabItemSlot(
             } else null,
         )
         Text(
-            text = label,
+            text =tr(label),
             color = labelColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.Normal,

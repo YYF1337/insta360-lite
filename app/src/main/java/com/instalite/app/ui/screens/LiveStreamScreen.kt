@@ -59,6 +59,7 @@ import com.instalite.app.ui.components.KSectionTitle
 import com.instalite.app.ui.components.KText
 import com.instalite.app.ui.components.PageShell
 import kotlinx.coroutines.launch
+import com.instalite.app.core.i18n.tr
 
 @Composable
 fun LiveStreamScreen(onBack: () -> Unit) {
@@ -126,7 +127,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
     PageShell("RTMP Live Stream", onBack, scrollable = false) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             if (!st.connected) {
-                Text("Connect a camera before starting an RTMP live stream. Go to the Capture tab and connect your device first.", color = KDim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 24.dp))
+                Text(tr("Connect a camera before starting an RTMP live stream. Go to the Capture tab and connect your device first."), color = KDim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 24.dp))
                 return@Column
             }
 
@@ -140,8 +141,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
                         }
                     },
                 )
-                Text(
-                    "Preview ${if (firstFrame) "ready" else "starting…"}",
+                Text(tr("Preview ${if (firstFrame) "ready" else "starting…"}"),
                     color = if (firstFrame) KAccent else KDim, fontSize = 11.sp,
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0x88000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
@@ -153,7 +153,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
                 onValueChange = { rtmpUrl = it.trim() },
                 enabled = phase == "Idle" || phase == "Failed",
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("RTMP URL (rtmp://host/live/streamKey)", color = KDim) },
+                label = { Text(tr("RTMP URL (rtmp://host/live/streamKey)"), color = KDim) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
             )
@@ -162,8 +162,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 resolutions.forEachIndexed { i, r ->
                     val sel = resIdx == i
-                    Text(
-                        r.third, color = if (sel) Color.Black else KText, fontSize = 13.sp,
+                    Text(tr(r.third), color = if (sel) Color.Black else KText, fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth().background(if (sel) KAccent else KPanel, RoundedCornerShape(10.dp))
                             .clickable(enabled = phase == "Idle" || phase == "Failed") { resIdx = i }
                             .padding(vertical = 10.dp), textAlign = TextAlign.Center,
@@ -175,8 +174,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(LiveMode.PANO_STITCH to "360 Stitch", LiveMode.PANO_CAPTURE to "Single Lens").forEach { (m, label) ->
                     val sel = liveMode == m
-                    Text(
-                        label, color = if (sel) Color.Black else KText, fontSize = 13.sp,
+                    Text(tr(label), color = if (sel) Color.Black else KText, fontSize = 13.sp,
                         modifier = Modifier.weight(1f).background(if (sel) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                             .clickable(enabled = phase == "Idle" || phase == "Failed") { liveMode = m }
                             .padding(vertical = 10.dp), textAlign = TextAlign.Center,
@@ -186,11 +184,11 @@ fun LiveStreamScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Status: $phase", color = when (phase) { "Pushing" -> KAccent; "Failed" -> KRed; else -> KText }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Status: $phase"), color = when (phase) { "Pushing" -> KAccent; "Failed" -> KRed; else -> KText }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                if (phase == "Pushing") Text("$liveFps fps", color = KAccent, fontSize = 13.sp)
+                if (phase == "Pushing") Text(tr("$liveFps fps"), color = KAccent, fontSize = 13.sp)
             }
-            if (errText != null) Text(errText ?: "", color = KRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            if (errText != null) Text(tr(errText ?: ""), color = KRed, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 
             Spacer(Modifier.height(14.dp))
             val active = phase == "Starting" || phase == "Pushing" || phase == "Stopping"
@@ -239,7 +237,7 @@ fun LiveStreamScreen(onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Text("Keep the camera connected and this page open while streaming. Preview stream must be active before starting push.", color = KDim, fontSize = 12.sp)
+            Text(tr("Keep the camera connected and this page open while streaming. Preview stream must be active before starting push."), color = KDim, fontSize = 12.sp)
             Spacer(Modifier.height(24.dp))
         }
     }

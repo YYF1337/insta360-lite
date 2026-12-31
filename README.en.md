@@ -4,6 +4,17 @@ English | [简体中文](README.md)
 
 Android client built on the Insta360 Camera SDK and Media SDK (`2.3.2`) (v`0.1.0`), written in Kotlin and Jetpack Compose. Covers BLE/Wi-Fi connection, live preview and capture control, device management, media download and reframing export, MP4 editing and RTMP push control. Verified on hardware on the Insta360 X5 only.
 
+## Preface
+
+To address the official Insta360 app's **1.6 GB+** package size, this project keeps only core shooting and device features on the official SDKs and removes AI, community, store and cloud modules.
+
+| Metric | Value |
+| --- | --- |
+| Official package size | 1.6 GB+ |
+| Release APK size | **73.85 MiB (77.44 MB)** |
+| Size relative to official package | **4.84%** (vs 1.6 GB) |
+| Size reduction | **95.16%** |
+
 ## Features
 
 | Module | Status (X5) | Scope |

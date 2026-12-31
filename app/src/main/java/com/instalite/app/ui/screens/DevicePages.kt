@@ -57,6 +57,8 @@ import com.instalite.app.ui.components.KText
 import com.instalite.app.ui.components.PageShell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.instalite.app.core.i18n.tr
+import com.instalite.app.core.i18n.trStatic
 
 @Composable
 fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
@@ -86,12 +88,12 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     PageShell("Device Settings", onBack) {
         if (act.busy) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(KPanel, RoundedCornerShape(10.dp)).padding(12.dp)) {
-                Text(act.label, color = KText, fontSize = 13.sp)
+                Text(tr(act.label), color = KText, fontSize = 13.sp)
                 LinearProgressIndicator(color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
         if (!act.lastResult.isNullOrBlank()) {
-            Text(act.lastResult ?: "", color = KAccent, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Text(tr(act.lastResult ?: ""), color = KAccent, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
 
         KSectionTitle("Storage & Wi-Fi")
@@ -108,14 +110,14 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             muteOn = on
             scope.launch {
                 val r = DeviceTools.setMute(on)
-                Toast.makeText(ctx, r.getOrElse { it.message ?: "Failed" }, Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
             }
         }
         KToggleRow("Camera assistive grid", "Grid lines in the camera screen", camGridOn) { on ->
             camGridOn = on
             scope.launch {
                 val r = DeviceTools.setAssistiveGrid(on)
-                Toast.makeText(ctx, r.getOrElse { it.message ?: "Failed" }, Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
             }
         }
         KNavRow("Gyroscope calibration", "Keep the camera powered on and completely still") { confirmGyro = true }
@@ -124,7 +126,7 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 
         if (!st.connected) {
             Spacer(Modifier.height(10.dp))
-            Text("Connect the camera to run hardware tools.", color = KDim, fontSize = 12.sp)
+            Text(tr("Connect the camera to run hardware tools."), color = KDim, fontSize = 12.sp)
         }
     }
 
@@ -132,10 +134,10 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { showWifi = false },
             containerColor = KPanel,
-            title = { Text("Camera Wi-Fi", color = KText) },
+            title = { Text(tr("Camera Wi-Fi"), color = KText) },
             text = {
                 Column {
-                    Text("SSID: ${st.wifiSsid.ifEmpty { "—" }}", color = KText, fontSize = 14.sp)
+                    Text(tr("SSID: ${st.wifiSsid.ifEmpty { "—" }}"), color = KText, fontSize = 14.sp)
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val pwdLabel = when {
@@ -143,28 +145,28 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             showWifiPwd -> st.wifiPwd
                             else -> "••••••••"
                         }
-                        Text("Password: $pwdLabel", color = KText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(tr("Password: $pwdLabel"), color = KText, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         if (st.wifiPwd.isNotEmpty()) {
                             TextButton(onClick = { showWifiPwd = !showWifiPwd }) {
-                                Text(if (showWifiPwd) "Hide" else "Show", color = KAccent, fontSize = 12.sp)
+                                Text(tr(if (showWifiPwd) "Hide" else "Show"), color = KAccent, fontSize = 12.sp)
                             }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Channel: ${st.wifiChannel}", color = KText, fontSize = 14.sp)
+                    Text(tr("Channel: ${st.wifiChannel}"), color = KText, fontSize = 14.sp)
                     Spacer(Modifier.height(12.dp))
-                    Text("Password changes must be made on the camera screen (Settings > Wi-Fi). Channel or country changes restart Wi-Fi and reconnect automatically.", color = KDim, fontSize = 12.sp)
+                    Text(tr("Password changes must be made on the camera screen (Settings > Wi-Fi). Channel or country changes restart Wi-Fi and reconnect automatically."), color = KDim, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 Row {
                     TextButton(onClick = { showWifi = false; channelInput = st.wifiChannel.toString(); showChannel = true }) {
-                        Text("Channel", color = KAccent)
+                        Text(tr("Channel"), color = KAccent)
                     }
                     TextButton(onClick = { showWifi = false; showCountry = true }) {
-                        Text("Country", color = KAccent)
+                        Text(tr("Country"), color = KAccent)
                     }
-                    TextButton(onClick = { showWifi = false }) { Text("Close", color = KDim) }
+                    TextButton(onClick = { showWifi = false }) { Text(tr("Close"), color = KDim) }
                 }
             },
         )
@@ -174,15 +176,15 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { if (!act.busy) showChannel = false },
             containerColor = KPanel,
-            title = { Text("Wi-Fi Channel", color = KText) },
+            title = { Text(tr("Wi-Fi Channel"), color = KText) },
             text = {
                 Column {
-                    Text("Current channel: ${st.wifiChannel}. Common 5 GHz channels: 36, 40, 44, 149, 153, 157.", color = KDim, fontSize = 12.sp)
+                    Text(tr("Current channel: ${st.wifiChannel}. Common 5 GHz channels: 36, 40, 44, 149, 153, 157."), color = KDim, fontSize = 12.sp)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = channelInput,
                         onValueChange = { channelInput = it.filter { c -> c.isDigit() }.take(3) },
-                        label = { Text("Channel number", color = KDim) },
+                        label = { Text(tr("Channel number"), color = KDim) },
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
                     )
                 }
@@ -195,17 +197,17 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         scope.launch {
                             val r = DeviceTools.setWifiChannel(ch)
                             if (r.isSuccess) {
-                                Toast.makeText(ctx, "Wi-Fi restarting, reconnecting…", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, trStatic("Wi-Fi restarting, reconnecting…"), Toast.LENGTH_SHORT).show()
                                 delay(1000)
                                 CameraSdk.reconnectWifiHotspot()
                             } else {
-                                Toast.makeText(ctx, r.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_LONG).show()
+                                Toast.makeText(ctx, trStatic(r.exceptionOrNull()?.message ?: "Failed"), Toast.LENGTH_LONG).show()
                             }
                         }
                     },
-                ) { Text("Apply", color = KAccent) }
+                ) { Text(tr("Apply"), color = KAccent) }
             },
-            dismissButton = { TextButton(onClick = { showChannel = false }) { Text("Cancel", color = KDim) } },
+            dismissButton = { TextButton(onClick = { showChannel = false }) { Text(tr("Cancel"), color = KDim) } },
         )
     }
 
@@ -213,12 +215,12 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { showCountry = false },
             containerColor = KPanel,
-            title = { Text("Wi-Fi Country Code", color = KText) },
+            title = { Text(tr("Wi-Fi Country Code"), color = KText) },
             text = {
                 OutlinedTextField(
                     value = countryInput,
                     onValueChange = { countryInput = it.uppercase().take(2) },
-                    label = { Text("e.g. CN, US, JP, GB, DE", color = KDim) },
+                    label = { Text(tr("e.g. CN, US, JP, GB, DE"), color = KDim) },
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
                 )
             },
@@ -228,11 +230,11 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     showCountry = false
                     if (code.length == 2) scope.launch {
                         val r = DeviceTools.setWifiCountry(code)
-                        Toast.makeText(ctx, r.getOrElse { it.message ?: "Failed" }, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
                     }
-                }) { Text("Apply", color = KAccent) }
+                }) { Text(tr("Apply"), color = KAccent) }
             },
-            dismissButton = { TextButton(onClick = { showCountry = false }) { Text("Cancel", color = KDim) } },
+            dismissButton = { TextButton(onClick = { showCountry = false }) { Text(tr("Cancel"), color = KDim) } },
         )
     }
 
@@ -244,7 +246,7 @@ fun DeviceSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             onConfirm = {
                 scope.launch {
                     val r = DeviceTools.calibrateGyro()
-                    Toast.makeText(ctx, r.getOrElse { it.message ?: "Calibration failed" }, Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Calibration failed" }), Toast.LENGTH_LONG).show()
                 }
             },
             onDismiss = { confirmGyro = false },
@@ -287,18 +289,18 @@ fun StorageScreen(onBack: () -> Unit) {
 
     PageShell("Camera Storage", onBack) {
         if (act.busy) {
-            Text(act.label, color = KAccent, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text(tr(act.label), color = KAccent, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
             LinearProgressIndicator(color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
         }
         if (!st.connected) {
-            Text("Camera not connected", color = KDim, fontSize = 14.sp)
+            Text(tr("Camera not connected"), color = KDim, fontSize = 14.sp)
         } else if (storages.isEmpty()) {
             val total = st.storageTotalGb
             val used = (total - st.storageFreeGb).coerceAtLeast(0.0)
             StorageCard("SD card", total, st.storageFreeGb) {
                 confirmFormat = StorageData.FileLocation.SD
             }
-            if (total <= 0) Text("Storage capacity unavailable (used %.1f GB)".format(used), color = KDim, fontSize = 12.sp)
+            if (total <= 0) Text(tr("Storage capacity unavailable (used %.1f GB)".format(used)), color = KDim, fontSize = 12.sp)
         } else {
             storages.forEach { s ->
                 val totalGb = s.total / (1024.0 * 1024.0 * 1024.0)
@@ -333,7 +335,7 @@ fun StorageScreen(onBack: () -> Unit) {
             onConfirm = {
                 scope.launch {
                     val r = DeviceTools.formatStorage(loc)
-                    Toast.makeText(ctx, r.getOrElse { it.message ?: "Format failed" }, Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, trStatic(r.getOrElse { it.message ?: "Format failed" }), Toast.LENGTH_LONG).show()
                     refreshKey++
                 }
             },
@@ -346,9 +348,9 @@ fun StorageScreen(onBack: () -> Unit) {
 private fun StorageCard(title: String, total: Double, free: Double, stateText: String = "", onFormat: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(14.dp)).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = KText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(tr(title), color = KText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(if (total > 0) "%.1f GB left".format(free) else "—", color = KText, fontSize = 14.sp)
+            Text(tr(if (total > 0) "%.1f GB left".format(free) else "—"), color = KText, fontSize = 14.sp)
         }
         Spacer(Modifier.height(14.dp))
         Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF2A2A2A))) {
@@ -360,12 +362,11 @@ private fun StorageCard(title: String, total: Double, free: Double, stateText: S
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (total > 0) "Used %.1f GB / %.1f GB".format((total - free).coerceAtLeast(0.0), total) + if (stateText.isNotEmpty()) " · $stateText" else ""
-                else if (stateText.isNotEmpty()) stateText else "Storage info unavailable",
+            Text(tr(if (total > 0) "Used %.1f GB / %.1f GB".format((total - free).coerceAtLeast(0.0), total) + if (stateText.isNotEmpty()) " · $stateText" else ""
+                else if (stateText.isNotEmpty()) stateText else "Storage info unavailable"),
                 color = KDim, fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
-            Text("Format", color = KRed, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onFormat() }.padding(horizontal = 6.dp, vertical = 4.dp))
+            Text(tr("Format"), color = KRed, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onFormat() }.padding(horizontal = 6.dp, vertical = 4.dp))
         }
     }
 }
@@ -401,6 +402,9 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
     PageShell("Settings", onBack) {
         KSectionTitle("Theme")
         com.instalite.app.ui.components.KThemeSelector()
+
+        KSectionTitle("Language")
+        com.instalite.app.ui.components.KLanguageSelector()
 
         KSectionTitle("Display Settings")
         KToggleRow("Grid", "3×3 composition grid on preview", settings.gridOverlay) { on ->

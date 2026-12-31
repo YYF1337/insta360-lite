@@ -82,6 +82,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.instalite.app.core.i18n.tr
+import com.instalite.app.core.i18n.trStatic
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -137,7 +139,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                 VideoEditEngine.updateProject { p -> p.copy(clips = p.clips + added) }
                 if (selectedClipId == null) selectedClipId = added.firstOrNull()?.id
                 importing = false
-                if (added.isEmpty()) Toast.makeText(ctx, "No playable video files imported", Toast.LENGTH_SHORT).show()
+                if (added.isEmpty()) Toast.makeText(ctx, trStatic("No playable video files imported"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -213,8 +215,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
         onBack = onBack,
         scrollable = false,
         right = {
-            Text(
-                "Drafts", color = KAccent, fontSize = 14.sp,
+            Text(tr("Drafts"), color = KAccent, fontSize = 14.sp,
                 modifier = Modifier.clickable { onOpenDrafts() }.padding(horizontal = 6.dp),
             )
         },
@@ -227,7 +228,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                 )
                 if (project.clips.isEmpty()) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (importing) "Importing clips…" else "Add MP4 clips to start editing", color = KDim, fontSize = 14.sp)
+                        Text(tr(if (importing) "Importing clips…" else "Add MP4 clips to start editing"), color = KDim, fontSize = 14.sp)
                     }
                 }
                 if (project.watermarkEnabled && project.watermarkText.isNotBlank()) {
@@ -242,9 +243,9 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                         Modifier.align(align).padding(10.dp),
                         horizontalAlignment = if (corner.endsWith("Left")) Alignment.Start else Alignment.End,
                     ) {
-                        Text(project.watermarkText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(tr(project.watermarkText), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         if (appSettings.watermarkShowTime) {
-                            Text(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()), color = Color(0xDDFFFFFF), fontSize = 9.sp)
+                            Text(tr(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())), color = Color(0xDDFFFFFF), fontSize = 9.sp)
                         }
                     }
                 }
@@ -261,7 +262,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
 
             KSectionTitle("Timeline (${project.clips.size} clips · est. ${(project.estimatedOutputMs / 1000)}s)")
             if (project.clips.isEmpty()) {
-                Text("Pick clips from your phone or downloaded camera MP4s. Note: raw .insv files should be exported to MP4 from the detail page first.", color = KDim, fontSize = 12.sp)
+                Text(tr("Pick clips from your phone or downloaded camera MP4s. Note: raw .insv files should be exported to MP4 from the detail page first."), color = KDim, fontSize = 12.sp)
             } else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     project.clips.forEach { c ->
@@ -280,9 +281,9 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                                 }
                             }.padding(10.dp),
                         ) {
-                            Text(c.label, color = KText, fontSize = 12.sp, maxLines = 1)
+                            Text(tr(c.label), color = KText, fontSize = 12.sp, maxLines = 1)
                             Spacer(Modifier.height(4.dp))
-                            Text("${((c.trimEndMs - c.trimStartMs) / 1000)}s · ${c.speed}x", color = KDim, fontSize = 11.sp)
+                            Text(tr("${((c.trimEndMs - c.trimStartMs) / 1000)}s · ${c.speed}x"), color = KDim, fontSize = 11.sp)
                         }
                     }
                 }
@@ -291,7 +292,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             if (selectedClip != null) {
                 val c = selectedClip
                 KSectionTitle("Clip Settings — ${c.label}")
-                Text("Trim start: ${(c.trimStartMs / 1000)}s", color = KDim, fontSize = 12.sp)
+                Text(tr("Trim start: ${(c.trimStartMs / 1000)}s"), color = KDim, fontSize = 12.sp)
                 Slider(
                     value = c.trimStartMs.toFloat(),
                     onValueChange = { v ->
@@ -301,7 +302,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                     valueRange = 0f..c.durationMs.toFloat().coerceAtLeast(1000f),
                     colors = SliderDefaults.colors(thumbColor = KAccent, activeTrackColor = KAccent),
                 )
-                Text("Trim end: ${(c.trimEndMs / 1000)}s (source ${(c.durationMs / 1000)}s)", color = KDim, fontSize = 12.sp)
+                Text(tr("Trim end: ${(c.trimEndMs / 1000)}s (source ${(c.durationMs / 1000)}s)"), color = KDim, fontSize = 12.sp)
                 Slider(
                     value = c.trimEndMs.toFloat().coerceIn(0f, c.durationMs.toFloat().coerceAtLeast(1000f)),
                     onValueChange = { v ->
@@ -313,8 +314,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0.5f, 1f, 1.5f, 2f).forEach { sp ->
-                        Text(
-                            "${sp}x", color = if (c.speed == sp) Color.Black else KText, fontSize = 12.sp,
+                        Text(tr("${sp}x"), color = if (c.speed == sp) Color.Black else KText, fontSize = 12.sp,
                             modifier = Modifier.weight(1f).background(if (c.speed == sp) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                                 .clickable { VideoEditEngine.updateClip(c.id) { it.copy(speed = sp) } }
                                 .padding(vertical = 8.dp), textAlign = TextAlign.Center,
@@ -342,8 +342,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             KSectionTitle("Frame & Color")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("16:9", "9:16", "1:1", "4:3").forEach { r ->
-                    Text(
-                        r, color = if (project.ratio == r) Color.Black else KText, fontSize = 13.sp,
+                    Text(tr(r), color = if (project.ratio == r) Color.Black else KText, fontSize = 13.sp,
                         modifier = Modifier.weight(1f).background(if (project.ratio == r) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                             .clickable { VideoEditEngine.updateProject { it.copy(ratio = r) } }
                             .padding(vertical = 9.dp), textAlign = TextAlign.Center,
@@ -353,8 +352,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Standard", "Vivid", "B&W", "Warm", "Cool").forEach { preset ->
-                    Text(
-                        preset, color = if (project.globalPreset == preset) Color.Black else KText, fontSize = 12.sp,
+                    Text(tr(preset), color = if (project.globalPreset == preset) Color.Black else KText, fontSize = 12.sp,
                         modifier = Modifier.weight(1f).background(if (project.globalPreset == preset) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                             .clickable { VideoEditEngine.updateProject { it.copy(globalPreset = preset) } }
                             .padding(vertical = 9.dp), textAlign = TextAlign.Center,
@@ -379,7 +377,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                         SettingsPrefs.update { it.copy(watermarkText = text) }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Watermark text", color = KDim) },
+                    label = { Text(tr("Watermark text"), color = KDim) },
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
                 )
             }
@@ -387,8 +385,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             KSectionTitle("Apply Template Preset")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("FlashCut", "3-Clip Collage", "Pano Shot", "Tiny Planet", "Beat Sync", "Slow Motion", "Doodle Pic").forEach { tpl ->
-                    Text(
-                        tpl, color = KText, fontSize = 12.sp,
+                    Text(tr(tpl), color = KText, fontSize = 12.sp,
                         modifier = Modifier.background(KPanelHigh, RoundedCornerShape(12.dp))
                             .clickable { VideoEditEngine.applyTemplate(tpl) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
@@ -398,9 +395,9 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             Spacer(Modifier.height(18.dp))
             if (ex.exporting) {
                 Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                    Text("Exporting… ${(ex.progress * 100).toInt()}%", color = KAccent, fontSize = 14.sp)
+                    Text(tr("Exporting… ${(ex.progress * 100).toInt()}%"), color = KAccent, fontSize = 14.sp)
                     LinearProgressIndicator(progress = { ex.progress }, color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                    TextButton(onClick = { VideoEditEngine.cancelExport() }) { Text("Cancel export", color = KRed) }
+                    TextButton(onClick = { VideoEditEngine.cancelExport() }) { Text(tr("Cancel export"), color = KRed) }
                 }
             } else {
                 KButton("Export Video (${project.ratio})", Modifier.fillMaxWidth(), enabled = project.clips.isNotEmpty() && !importing) {
@@ -416,13 +413,12 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
             if (!ex.exporting && (ex.statusText.isNotEmpty() || ex.resultUri != null || ex.error != null)) {
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                    Text(
-                        ex.error ?: if (ex.resultUri != null) "Export saved to Movies/InstaLite" else ex.statusText,
+                    Text(tr(ex.error ?: if (ex.resultUri != null) "Export saved to Movies/InstaLite" else ex.statusText),
                         color = if (ex.error != null) KRed else KAccent, fontSize = 13.sp,
                     )
                     Row(Modifier.padding(top = 8.dp)) {
                         if (ex.resultUri != null) {
-                            Text("Share / Open", color = KText, fontSize = 13.sp, modifier = Modifier.clickable {
+                            Text(tr("Share / Open"), color = KText, fontSize = 13.sp, modifier = Modifier.clickable {
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = "video/mp4"
                                     putExtra(Intent.EXTRA_STREAM, ex.resultUri)
@@ -431,7 +427,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                                 ctx.startActivity(Intent.createChooser(send, "Share video"))
                             }.padding(end = 20.dp))
                         }
-                        Text("Dismiss", color = KDim, fontSize = 13.sp, modifier = Modifier.clickable { VideoEditEngine.resetExport() })
+                        Text(tr("Dismiss"), color = KDim, fontSize = 13.sp, modifier = Modifier.clickable { VideoEditEngine.resetExport() })
                     }
                 }
             }
@@ -444,15 +440,14 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
         AlertDialog(
             onDismissRequest = { showLocalPicker = false },
             containerColor = KPanel,
-            title = { Text("Add local MP4 (${files.size})", color = KText) },
+            title = { Text(tr("Add local MP4 (${files.size})"), color = KText) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (files.isEmpty()) {
-                        Text("No MP4 found in the app's local media folder yet. Download camera videos from Album first, or use Local MP4.", color = KDim, fontSize = 12.sp)
+                        Text(tr("No MP4 found in the app's local media folder yet. Download camera videos from Album first, or use Local MP4."), color = KDim, fontSize = 12.sp)
                     }
                     files.take(60).forEach { f ->
-                        Text(
-                            "${f.name} (${f.length() / 1024 / 1024}MB)", color = KText, fontSize = 13.sp,
+                        Text(tr("${f.name} (${f.length() / 1024 / 1024}MB)"), color = KText, fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 val uri = Uri.fromFile(f)
                                 scope.launch {
@@ -469,7 +464,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showLocalPicker = false }) { Text("Close", color = KDim) } },
+            confirmButton = { TextButton(onClick = { showLocalPicker = false }) { Text(tr("Close"), color = KDim) } },
         )
     }
 
@@ -477,7 +472,7 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
         AlertDialog(
             onDismissRequest = { showDraftDialog = false },
             containerColor = KPanel,
-            title = { Text("Save Draft", color = KText) },
+            title = { Text(tr("Save Draft"), color = KText) },
             text = {
                 OutlinedTextField(
                     value = draftName, onValueChange = { draftName = it },
@@ -489,10 +484,10 @@ fun EditorScreen(onBack: () -> Unit, onOpenDrafts: () -> Unit = {}) {
                     VideoEditEngine.saveDraft(draftName)
                     draftTick++
                     showDraftDialog = false
-                    Toast.makeText(ctx, "Draft saved", Toast.LENGTH_SHORT).show()
-                }) { Text("Save", color = KAccent) }
+                    Toast.makeText(ctx, trStatic("Draft saved"), Toast.LENGTH_SHORT).show()
+                }) { Text(tr("Save"), color = KAccent) }
             },
-            dismissButton = { TextButton(onClick = { showDraftDialog = false }) { Text("Cancel", color = KDim) } },
+            dismissButton = { TextButton(onClick = { showDraftDialog = false }) { Text(tr("Cancel"), color = KDim) } },
         )
     }
 }
@@ -511,7 +506,7 @@ fun DraftsScreen(onBack: () -> Unit, onOpenEditor: () -> Unit = {}) {
 
     PageShell("Drafts & Exports", onBack) {
         KSectionTitle("Saved Drafts")
-        if (drafts.isEmpty()) Text("No saved drafts yet. Save a project from the editor.", color = KDim, fontSize = 13.sp)
+        if (drafts.isEmpty()) Text(tr("No saved drafts yet. Save a project from the editor."), color = KDim, fontSize = 13.sp)
         drafts.forEach { d ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp),
@@ -521,17 +516,16 @@ fun DraftsScreen(onBack: () -> Unit, onOpenEditor: () -> Unit = {}) {
                     VideoEditEngine.openDraft(d.projectJson)?.let { VideoEditEngine.loadProject(it) }
                     onOpenEditor()
                 }) {
-                    Text(d.name, color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        "${d.clipCount} clip(s) · ${SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(d.updatedAt))}",
+                    Text(tr(d.name), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(tr("${d.clipCount} clip(s) · ${SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(d.updatedAt))}"),
                         color = KDim, fontSize = 12.sp,
                     )
                 }
-                Text("Open", color = KAccent, fontSize = 13.sp, modifier = Modifier.clickable {
+                Text(tr("Open"), color = KAccent, fontSize = 13.sp, modifier = Modifier.clickable {
                     VideoEditEngine.openDraft(d.projectJson)?.let { VideoEditEngine.loadProject(it) }
                     onOpenEditor()
                 }.padding(horizontal = 10.dp))
-                Text("Delete", color = KRed, fontSize = 13.sp, modifier = Modifier.clickable {
+                Text(tr("Delete"), color = KRed, fontSize = 13.sp, modifier = Modifier.clickable {
                     VideoEditEngine.deleteDraft(d.id)
                     drafts = VideoEditEngine.listDrafts()
                 }.padding(horizontal = 4.dp))
@@ -539,7 +533,7 @@ fun DraftsScreen(onBack: () -> Unit, onOpenEditor: () -> Unit = {}) {
         }
 
         KSectionTitle("Exported Videos (Movies/InstaLite)")
-        if (exported.isEmpty()) Text("No exported MP4 files found.", color = KDim, fontSize = 13.sp)
+        if (exported.isEmpty()) Text(tr("No exported MP4 files found."), color = KDim, fontSize = 13.sp)
         exported.forEach { (name, uri) ->
             KNavRow(name, "Tap to play", onClick = {
                 val view = Intent(Intent.ACTION_VIEW).apply {

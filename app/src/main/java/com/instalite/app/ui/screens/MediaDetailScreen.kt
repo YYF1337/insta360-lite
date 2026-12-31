@@ -78,6 +78,7 @@ import com.instalite.app.ui.components.KToggleRow
 import com.instalite.app.ui.components.PageShell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.instalite.app.core.i18n.tr
 
 private class PlayerBundle {
     var video: InstaVideoPlayerView? = null
@@ -158,7 +159,7 @@ fun MediaDetailScreen(onBack: () -> Unit) {
         scrollable = false,
     ) {
         if (entry == null) {
-            Text("Media item not found (it may have been deleted).", color = KDim, fontSize = 14.sp, modifier = Modifier.padding(24.dp))
+            Text(tr("Media item not found (it may have been deleted)."), color = KDim, fontSize = 14.sp, modifier = Modifier.padding(24.dp))
             return@PageShell
         }
 
@@ -172,16 +173,16 @@ fun MediaDetailScreen(onBack: () -> Unit) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             LinearProgressIndicator(color = KAccent, trackColor = KPanelHigh, modifier = Modifier.width(160.dp))
                             Spacer(Modifier.height(10.dp))
-                            Text("Loading metadata…", color = KDim, fontSize = 12.sp)
+                            Text(tr("Loading metadata…"), color = KDim, fontSize = 12.sp)
                         }
                     }
                     ex.active -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Exporting… ${(ex.progress * 100).toInt()}%", color = KAccent, fontSize = 14.sp)
+                            Text(tr("Exporting… ${(ex.progress * 100).toInt()}%"), color = KAccent, fontSize = 14.sp)
                             Spacer(Modifier.height(10.dp))
                             LinearProgressIndicator(progress = { ex.progress }, color = KAccent, trackColor = KPanelHigh, modifier = Modifier.width(180.dp))
                             Spacer(Modifier.height(10.dp))
-                            Text("Cancel", color = KRed, fontSize = 13.sp, modifier = Modifier.clickable { MediaExport.cancel() }.padding(6.dp))
+                            Text(tr("Cancel"), color = KRed, fontSize = 13.sp, modifier = Modifier.clickable { MediaExport.cancel() }.padding(6.dp))
                         }
                     }
                     else -> {
@@ -272,12 +273,11 @@ fun MediaDetailScreen(onBack: () -> Unit) {
             }
 
             if (!playerErr.isNullOrBlank()) {
-                Text("Player notice: $playerErr", color = KDim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(tr("Player notice: $playerErr"), color = KDim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
             }
 
             Spacer(Modifier.height(10.dp))
-            Text(
-                "${entry.fileName} · ${entry.width}×${entry.height} · ${entry.sizeText}",
+            Text(tr("${entry.fileName} · ${entry.width}×${entry.height} · ${entry.sizeText}"),
                 color = KDim, fontSize = 12.sp,
             )
 
@@ -293,13 +293,12 @@ fun MediaDetailScreen(onBack: () -> Unit) {
                         val pv = currentBundle?.video ?: return@TextButton
                         if (playing) pv.pause() else pv.resume()
                     }) {
-                        Text(if (playing) "Pause" else "Play", color = KAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(tr(if (playing) "Pause" else "Play"), color = KAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("${msText(posMs)} / ${msText(lenMs)}", color = KDim, fontSize = 12.sp)
+                    Text(tr("${msText(posMs)} / ${msText(lenMs)}"), color = KDim, fontSize = 12.sp)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("Normal", "Fisheye", "Pano").forEach { m ->
-                            Text(
-                                m, color = if (viewModeLabel == m) KAccent else KDim, fontSize = 12.sp,
+                            Text(tr(m), color = if (viewModeLabel == m) KAccent else KDim, fontSize = 12.sp,
                                 modifier = Modifier.clickable {
                                     viewModeLabel = m
                                     val pv = currentBundle?.video ?: return@clickable
@@ -316,8 +315,7 @@ fun MediaDetailScreen(onBack: () -> Unit) {
             } else if (entry.isPanorama) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Normal", "Fisheye", "Tiny Planet").forEach { m ->
-                        Text(
-                            m, color = if (viewModeLabel == m) KAccent else KDim, fontSize = 12.sp,
+                        Text(tr(m), color = if (viewModeLabel == m) KAccent else KDim, fontSize = 12.sp,
                             modifier = Modifier.background(KPanel, RoundedCornerShape(12.dp)).clickable {
                                 viewModeLabel = m
                                 val iv = currentBundle?.image ?: return@clickable
@@ -371,23 +369,21 @@ fun MediaDetailScreen(onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(14.dp))
-            Text("Export", color = KText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-            Text("Aspect ratio", color = KDim, fontSize = 12.sp)
+            Text(tr("Export"), color = KText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+            Text(tr("Aspect ratio"), color = KDim, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ratios.forEachIndexed { i, r ->
-                    Text(
-                        "${r.first}:${r.second}", color = if (ratioIdx == i) Color.Black else KText, fontSize = 12.sp,
+                    Text(tr("${r.first}:${r.second}"), color = if (ratioIdx == i) Color.Black else KText, fontSize = 12.sp,
                         modifier = Modifier.weight(1f).background(if (ratioIdx == i) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                             .clickable { ratioIdx = i }.padding(vertical = 9.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
             }
-            Text("Mode", color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(tr("Mode"), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(false to "Flat (Reframed)", true to "360° Panorama").forEach { (pano, label) ->
-                    Text(
-                        label, color = if (modePanorama == pano) Color.Black else KText, fontSize = 12.sp,
+                    Text(tr(label), color = if (modePanorama == pano) Color.Black else KText, fontSize = 12.sp,
                         modifier = Modifier.weight(1f).background(if (modePanorama == pano) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                             .clickable { modePanorama = pano }.padding(vertical = 9.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -397,8 +393,7 @@ fun MediaDetailScreen(onBack: () -> Unit) {
             if (entry.isVideo) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1080 to "1080p", 2160 to "4K (2160p)").forEach { (h, label) ->
-                        Text(
-                            label, color = if (heightOpt == h) Color.Black else KText, fontSize = 12.sp,
+                        Text(tr(label), color = if (heightOpt == h) Color.Black else KText, fontSize = 12.sp,
                             modifier = Modifier.weight(1f).background(if (heightOpt == h) KAccent else KPanelHigh, RoundedCornerShape(10.dp))
                                 .clickable { heightOpt = h }.padding(vertical = 9.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -451,10 +446,10 @@ fun MediaDetailScreen(onBack: () -> Unit) {
             if (!ex.active && (ex.resultPath != null || ex.error != null)) {
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(10.dp)).padding(12.dp)) {
-                    Text(if (ex.error != null) "Export failed: ${ex.error}" else "Saved to ${if (entry.isVideo) "Movies" else "Pictures"}/InstaLite", color = if (ex.error != null) KRed else KAccent, fontSize = 12.sp)
+                    Text(tr(if (ex.error != null) "Export failed: ${ex.error}" else "Saved to ${if (entry.isVideo) "Movies" else "Pictures"}/InstaLite"), color = if (ex.error != null) KRed else KAccent, fontSize = 12.sp)
                     Row(Modifier.padding(top = 6.dp)) {
                         if (ex.galleryUri != null) {
-                            Text("View / Share", color = KText, fontSize = 13.sp, modifier = Modifier.clickable {
+                            Text(tr("View / Share"), color = KText, fontSize = 13.sp, modifier = Modifier.clickable {
                                 val uri = ex.galleryUri
                                 val send = Intent(Intent.ACTION_SEND).apply {
                                     type = if (entry.isVideo) "video/mp4" else "image/jpeg"
@@ -464,7 +459,7 @@ fun MediaDetailScreen(onBack: () -> Unit) {
                                 ctx.startActivity(Intent.createChooser(send, "Open with"))
                             }.padding(end = 18.dp))
                         }
-                        Text("Dismiss", color = KDim, fontSize = 13.sp, modifier = Modifier.clickable { MediaExport.resetResult(); epoch++ })
+                        Text(tr("Dismiss"), color = KDim, fontSize = 13.sp, modifier = Modifier.clickable { MediaExport.resetResult(); epoch++ })
                     }
                 }
             }
