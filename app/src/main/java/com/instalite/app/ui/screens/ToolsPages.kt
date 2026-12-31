@@ -1,0 +1,581 @@
+package com.instalite.app.ui.screens
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.instalite.app.R
+import com.instalite.app.core.data.SettingsPrefs
+import com.instalite.app.core.edit.VideoEditEngine
+import com.instalite.app.core.location.GpsTracker
+import com.instalite.app.core.media.MediaLibrary
+import com.instalite.app.core.media.MediaStoreUtils
+import com.instalite.app.core.sdk.CameraSdk
+import com.instalite.app.core.sdk.DeviceTools
+import com.instalite.app.ui.components.KAccent
+import com.instalite.app.ui.components.KButton
+import com.instalite.app.ui.components.KConfirmDialog
+import com.instalite.app.ui.components.KDim
+import com.instalite.app.ui.components.KKeyValueRow
+import com.instalite.app.ui.components.KNavRow
+import com.instalite.app.ui.components.KPanel
+import com.instalite.app.ui.components.KPanelHigh
+import com.instalite.app.ui.components.KRed
+import com.instalite.app.ui.components.KSectionTitle
+import com.instalite.app.ui.components.KText
+import com.instalite.app.ui.components.KToggleRow
+import com.instalite.app.ui.components.PageShell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun WatermarkSettingsScreen(onBack: () -> Unit) {
+    val settings by SettingsPrefs.state.collectAsState()
+    val corners = listOf("TopLeft" to "Top Left", "TopRight" to "Top Right", "BottomLeft" to "Bottom Left", "BottomRight" to "Bottom Right")
+
+    PageShell("Watermark Settings", onBack) {
+        KToggleRow("Enable text watermark", "Applied to local video edit exports", settings.watermarkEnabled) { on ->
+            SettingsPrefs.update { it.copy(watermarkEnabled = on) }
+            VideoEditEngine.updateProject { it.copy(watermarkEnabled = on) }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = settings.watermarkText,
+            onValueChange = { t ->
+                SettingsPrefs.update { it.copy(watermarkText = t.take(40)) }
+                VideoEditEngine.updateProject { it.copy(watermarkText = t.take(40)) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Watermark text", color = KDim) },
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = KText, unfocusedTextColor = KText),
+        )
+        KToggleRow("Show date/time with watermark", "Appended below custom text", settings.watermarkShowTime) { on ->
+            SettingsPrefs.update { it.copy(watermarkShowTime = on) }
+        }
+        KSectionTitle("Position")
+        corners.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (key, label) ->
+                    val sel = settings.watermarkCorner == key
+                    Text(
+                        label, color = if (sel) Color.Black else KText, fontSize = 13.sp,
+                        modifier = Modifier.weight(1f).background(if (sel) KAccent else KPanel, RoundedCornerShape(10.dp))
+                            .clickable { SettingsPrefs.update { it.copy(watermarkCorner = key) } }
+                            .padding(vertical = 10.dp), textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+        KSectionTitle("Preview")
+        Box(
+            Modifier.fillMaxWidth().height(200.dp).background(Color(0xFF223344), RoundedCornerShape(12.dp)).border(1.dp, KPanelHigh, RoundedCornerShape(12.dp)),
+        ) {
+            if (settings.watermarkEnabled) {
+                val align = when (settings.watermarkCorner) {
+                    "TopLeft" -> Alignment.TopStart
+                    "TopRight" -> Alignment.TopEnd
+                    "BottomLeft" -> Alignment.BottomStart
+                    else -> Alignment.BottomEnd
+                }
+                Column(Modifier.align(align).padding(14.dp), horizontalAlignment = if (settings.watermarkCorner.endsWith("Left")) Alignment.Start else Alignment.End) {
+                    Text(settings.watermarkText.ifBlank { "Insta360 Lite" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    if (settings.watermarkShowTime) {
+                        Text(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date()), color = Color(0xDDFFFFFF), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Watermarks are rendered locally into MP4 exports. The custom text and toggle also sync to the Edit page project.", color = KDim, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun GpsActivityStatsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val gps by GpsTracker.state.collectAsState()
+    val settings by SettingsPrefs.state.collectAsState()
+    var history by remember { mutableStateOf(GpsTracker.historySnapshot()) }
+
+    LaunchedEffect(Unit) {
+        GpsTracker.init(ctx)
+        GpsTracker.startUpdates(ctx)
+    }
+    LaunchedEffect(gps.tracking) {
+        while (gps.tracking) {
+            GpsTracker.tickDuration()
+            delay(1000)
+        }
+    }
+    LaunchedEffect(gps.tracking) {
+        history = GpsTracker.historySnapshot()
+    }
+
+    PageShell("GPS Activity Stats", onBack) {
+        KToggleRow("Enable GPS data", "Embed into video recordings via camera GPS API", settings.gpsEnabled) { on ->
+            SettingsPrefs.update { it.copy(gpsEnabled = on) }
+            GpsTracker.setGpsEnabled(ctx, on)
+        }
+        KSectionTitle("Current Motion")
+        Box(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(14.dp)).padding(20.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("%.1f".format(gps.speedKmh), color = KText, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+                Text("km/h · Max %.1f km/h".format(gps.maxSpeedKmh), color = KDim, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("%.2f km".format(gps.distanceKm), color = KAccent, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("Distance", color = KDim, fontSize = 11.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("%02d:%02d:%02d".format(gps.durationSec / 3600, gps.durationSec % 3600 / 60, gps.durationSec % 60), color = KText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("Duration", color = KDim, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        KKeyValueRow("Coordinates", if (gps.hasFix) "%.5f, %.5f".format(gps.latitude, gps.longitude) else "Waiting for GPS fix…")
+        KKeyValueRow("Altitude", if (gps.hasFix) "%.1f m".format(gps.altitude) else "—")
+        KKeyValueRow("Accuracy", if (gps.accuracyM > 0) "±%.0f m".format(gps.accuracyM) else "—")
+
+        Spacer(Modifier.height(14.dp))
+        KButton(
+            label = if (gps.tracking) "Stop & Save Session" else "Start Track Recording",
+            modifier = Modifier.fillMaxWidth(),
+            enabled = settings.gpsEnabled,
+        ) {
+            if (gps.tracking) {
+                GpsTracker.stopSession()
+                history = GpsTracker.historySnapshot()
+            } else {
+                GpsTracker.startSession()
+            }
+        }
+
+        KSectionTitle("History (${history.size})")
+        if (history.isEmpty()) Text("No recorded GPS sessions yet. Start track recording during an activity.", color = KDim, fontSize = 12.sp)
+        history.forEach { s ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(10.dp)).padding(14.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(s.dateText, color = KText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("%.2f km · %d min · avg %.1f km/h · max %.1f km/h".format(s.distanceKm, s.durationSec / 60, s.avgSpeedKmh, s.maxSpeedKmh), color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+private data class BlePeer(val address: String, val name: String, val rssi: Int, val device: BluetoothDevice)
+
+@SuppressLint("MissingPermission")
+@Composable
+fun AccessoriesScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var scanning by remember { mutableStateOf(false) }
+    var peers by remember { mutableStateOf<Map<String, BlePeer>>(emptyMap()) }
+    var bondTick by remember { mutableStateOf(0) }
+    var statusMsg by remember { mutableStateOf("Scan for nearby Bluetooth accessories (printers, remote mics, Snap/Toast devices).") }
+
+    fun hasBlePerms(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    val btManager = remember { ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager }
+    val scanner = remember { btManager?.adapter?.bluetoothLeScanner }
+    val callback = remember {
+        object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                runCatching {
+                    val addr = result.device.address ?: return
+                    val name = result.device.name ?: result.scanRecord?.deviceName ?: "Unknown BLE"
+                    peers = peers + (addr to BlePeer(addr, name, result.rssi, result.device))
+                }
+            }
+            override fun onScanFailed(errorCode: Int) {
+                scanning = false
+                statusMsg = "BLE scan failed (code $errorCode). Check that Bluetooth is turned on."
+            }
+        }
+    }
+
+    fun startScanSafe() {
+        if (!hasBlePerms()) {
+            statusMsg = "Bluetooth permissions not granted. Tap Grant Permissions below."
+            return
+        }
+        val activeScanner = btManager?.adapter?.bluetoothLeScanner
+        if (activeScanner == null) {
+            statusMsg = "Bluetooth Low Energy scanner unavailable (check Bluetooth is ON)."
+            return
+        }
+        runCatching {
+            peers = emptyMap()
+            val settings = android.bluetooth.le.ScanSettings.Builder()
+                .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            activeScanner.startScan(emptyList(), settings, callback)
+            scanning = true
+            statusMsg = "Scanning… tap Pair on an accessory to open system pairing."
+        }.onFailure {
+            statusMsg = "Cannot start scan: ${it.message}"
+        }
+    }
+
+    fun stopScanSafe() {
+        runCatching { btManager?.adapter?.bluetoothLeScanner?.stopScan(callback) }
+        scanning = false
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { map ->
+        if (map.values.all { it }) startScanSafe() else statusMsg = "Bluetooth permission denied."
+    }
+
+    LaunchedEffect(Unit) {
+        if (hasBlePerms()) startScanSafe() else {
+            val req = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            } else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            permLauncher.launch(req)
+        }
+    }
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            delay(20_000L)
+            if (scanning) {
+                stopScanSafe()
+                statusMsg = "Scan finished (${peers.size} nearby BLE devices found)."
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3000)
+            bondTick++
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { stopScanSafe() }
+    }
+
+    PageShell("Smart Accessories", onBack, right = {
+        Text(if (scanning) "Stop" else "Scan", color = KAccent, fontSize = 14.sp, modifier = Modifier.clickable {
+            if (scanning) stopScanSafe() else startScanSafe()
+        })
+    }) {
+        Text(statusMsg, color = KDim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        KNavRow("System Bluetooth settings", "Camera connects via Find device in Capture; accessories pair in system Bluetooth") {
+            ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+        if (!hasBlePerms()) {
+            Spacer(Modifier.height(8.dp))
+            KButton("Grant Bluetooth Permissions", Modifier.fillMaxWidth()) {
+                val req = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+                } else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                permLauncher.launch(req)
+            }
+        }
+        KSectionTitle("Nearby BLE Devices (${peers.size})")
+        peers.values.sortedByDescending { it.rssi }.forEach { p ->
+            val bonded = runCatching {
+                @Suppress("UNUSED_VARIABLE") val t = bondTick
+                if (hasBlePerms()) p.device.bondState == BluetoothDevice.BOND_BONDED else false
+            }.getOrDefault(false)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("${p.address} · ${p.rssi} dBm · ${if (bonded) "Paired" else "Not paired"}", color = KDim, fontSize = 11.sp)
+                }
+                if (!bonded) {
+                    Text(
+                        "Pair", color = KAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                val ok = p.device.createBond()
+                                Toast.makeText(ctx, if (ok) "Pairing request sent for ${p.name}" else "Pairing request failed", Toast.LENGTH_SHORT).show()
+                            }
+                        }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AutoBackupScreen(onBack: () -> Unit) {
+    val settings by SettingsPrefs.state.collectAsState()
+    val lib by MediaLibrary.state.collectAsState()
+
+    PageShell("Auto Backup", onBack) {
+        KToggleRow(
+            "Auto download on connect",
+            "Automatically download new camera photos and videos when a Wi-Fi connection is established",
+            settings.autoDownloadOnConnect,
+        ) { on -> SettingsPrefs.update { it.copy(autoDownloadOnConnect = on) } }
+
+        Spacer(Modifier.height(14.dp))
+        KKeyValueRow("Camera files", "${lib.cameraItems.size}")
+        KKeyValueRow("Local library items", "${lib.localItems.size}")
+        KKeyValueRow("Active downloads", "${lib.downloads.size}")
+
+        Spacer(Modifier.height(18.dp))
+        KButton("Download all camera files now", Modifier.fillMaxWidth(), enabled = CameraSdk.state.collectAsState().value.connected) {
+            MediaLibrary.downloadAllFiltered(0)
+        }
+
+        if (lib.downloads.isNotEmpty()) {
+            KSectionTitle("In progress")
+            lib.downloads.entries.forEach { (k, p) ->
+                val e = MediaLibrary.findEntry(k)
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(KPanel, RoundedCornerShape(10.dp)).padding(12.dp)) {
+                    Text(e?.fileName ?: k, color = KText, fontSize = 12.sp, maxLines = 1)
+                    LinearProgressIndicator(progress = { p.fraction }, color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    Text("${p.percent}%", color = KDim, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Downloaded files are stored in the app's media workspace and also copied to system Gallery under Movies/InstaLite or Pictures/InstaLite.", color = KDim, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun FirmwareUpdateScreen(onBack: () -> Unit) {
+    val st by CameraSdk.state.collectAsState()
+    val act by DeviceTools.action.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var fwFile by remember { mutableStateOf<File?>(null) }
+    var copying by remember { mutableStateOf(false) }
+    var confirmUpgrade by remember { mutableStateOf(false) }
+
+    val pickFw = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                copying = true
+                val f = withContext(Dispatchers.IO) { MediaStoreUtils.copyUriToCache(ctx, uri, "fw_pkg_", ".bin") }
+                fwFile = f
+                copying = false
+                if (f == null) Toast.makeText(ctx, "Could not read selected firmware file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!DeviceTools.action.value.busy) {
+                fwFile?.delete()
+            }
+        }
+    }
+
+    PageShell("Firmware Upgrade", onBack) {
+        KKeyValueRow("Camera model", st.model.ifEmpty { "—" })
+        KKeyValueRow("Current firmware", st.firmware.ifEmpty { "—" })
+        KKeyValueRow("Battery", if (st.connected) "${st.battery}%" else "—")
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Select an official Insta360 firmware package (.bin) from your phone storage. This app does not download unofficial firmware over the network.",
+            color = KDim, fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        KButton(if (copying) "Copying package…" else "Select Firmware Package (.bin)", Modifier.fillMaxWidth(), enabled = !act.busy && !copying) {
+            pickFw.launch("*/*")
+        }
+
+        fwFile?.let { f ->
+            Spacer(Modifier.height(12.dp))
+            KNavRow("Selected: ${f.name}", "%.1f MB · ready to upload".format(f.length() / 1024.0 / 1024.0)) { }
+            Spacer(Modifier.height(8.dp))
+            KButton("Start Firmware Upgrade", Modifier.fillMaxWidth(), enabled = st.connected && !act.busy && f.exists()) {
+                confirmUpgrade = true
+            }
+        }
+
+        if (act.busy || act.progress != null) {
+            Spacer(Modifier.height(16.dp))
+            Column(Modifier.fillMaxWidth().background(KPanel, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                Text(act.label, color = KText, fontSize = 13.sp)
+                LinearProgressIndicator(
+                    progress = { (act.progress ?: 0f).coerceIn(0f, 1f) },
+                    color = KAccent, trackColor = KPanelHigh,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                )
+                Text("${((act.progress ?: 0f) * 100).toInt()}%", color = KDim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (!act.lastResult.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(act.lastResult ?: "", color = KAccent, fontSize = 13.sp)
+        }
+    }
+
+    if (confirmUpgrade) {
+        val f = fwFile
+        KConfirmDialog(
+            title = "Upgrade camera firmware?",
+            message = "Make sure the camera battery is above 50% and keep your phone close. Do not close the app or turn off the camera during the upgrade. File: ${f?.name}",
+            confirmText = "Upgrade",
+            danger = true,
+            onConfirm = {
+                if (f != null) {
+                    if (st.battery in 1..49 && !st.charging) {
+                        Toast.makeText(ctx, "Battery is ${st.battery}%. Charge above 50% or connect external power first.", Toast.LENGTH_LONG).show()
+                    } else {
+                        scope.launch {
+                            DeviceTools.upgradeFirmware(f.absolutePath) { }
+                            f.delete()
+                            fwFile = null
+                        }
+                    }
+                }
+            },
+            onDismiss = { confirmUpgrade = false },
+        )
+    }
+}
+
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val pkgInfo = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
+    }
+    val versionName = pkgInfo?.versionName ?: "—"
+    val versionCode = pkgInfo?.longVersionCode?.toString() ?: "—"
+    val appLabel = remember {
+        runCatching { ctx.packageManager.getApplicationLabel(ctx.applicationInfo).toString() }.getOrDefault("Insta Lite")
+    }
+
+    PageShell("About", onBack) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 4.dp).background(KPanel, RoundedCornerShape(16.dp)).padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher),
+                contentDescription = "App icon",
+                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
+                contentScale = ContentScale.Fit,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(appLabel, color = KText, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
+            Text("Version $versionName ($versionCode)", color = KDim, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
+
+        KSectionTitle("Application")
+        KKeyValueRow("Version:", "$versionName ($versionCode)")
+        KKeyValueRow("Package:", ctx.packageName)
+        KKeyValueRow("ABI:", Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+        KKeyValueRow("System:", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        KKeyValueRow("License:", "MITNC-1.0")
+
+        KSectionTitle("Author")
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp).background(KPanel, RoundedCornerShape(12.dp))
+                .clickable { runCatching { uriHandler.openUri("https://github.com/YYF1337") } }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.avatar_author),
+                contentDescription = "Author avatar",
+                modifier = Modifier.size(44.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("L3YF (@YYF1337)", color = KText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Author · github.com/YYF1337", color = KDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = KDim)
+        }
+
+        KSectionTitle("Project")
+        KNavRow(label = "Project Repository", subtitle = "github.com/YYF1337/insta360-lite") {
+            runCatching { uriHandler.openUri("https://github.com/YYF1337/insta360-lite") }
+        }
+        KNavRow(label = "License", subtitle = "MIT + NO CLAUDE License (MITNC-1.0)") {
+            runCatching { uriHandler.openUri("https://github.com/YYF1337/insta360-lite/blob/main/LICENSE") }
+        }
+    }
+}
