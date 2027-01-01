@@ -1,11 +1,18 @@
 package com.insta360lite.app.core.sdk
 
 import android.util.Log
+import com.arashivision.inskmp.insble.data.BleDeviceCore
+import com.arashivision.sdk.camera.api.CameraDevice
+import com.arashivision.sdk.camera.core.callback.BleScanCallback
+import com.arashivision.sdk.camera.core.model.ConnectType
 import com.arashivision.sdk.camera.core.model.option.StorageData
 import com.arashivision.sdk.camera.core.model.option.WiFiData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 data class DeviceActionState(
     val busy: Boolean = false,
@@ -78,13 +85,83 @@ object DeviceTools {
     }
 
     suspend fun setWifiCountry(code: String): Result<String> = runTask("Setting Wi-Fi country…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        cam.system.setWiFiCountry(code.uppercase()).map { "Wi-Fi country set to $code" }
+        withBleControl { ble -> ble.system.setWiFiCountry(code.uppercase()) }
+            .map { "Wi-Fi country set to $code" }
     }
 
     suspend fun setWifiChannel(channel: Int): Result<String> = runTask("Changing Wi-Fi channel…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        cam.system.resetCameraWiFi(channel).map { "Wi-Fi channel set to $channel" }
+        withBleControl { ble -> ble.system.resetCameraWiFi(channel) }
+            .map { "Wi-Fi channel set to $channel" }
+    }
+
+    /**
+     * Switching Wi-Fi channel/country restarts camera Wi-Fi, so over a Wi-Fi control socket the camera drops
+     * TCP before ACKing and the call hangs. Run these commands on a temporary BLE-only control link instead.
+     */
+    private suspend fun withBleControl(block: suspend (CameraDevice) -> Result<*>): Result<Unit> {
+        val cur = CameraSdk.currentDevice() ?: return Result.failure(Throwable("Camera not connected"))
+        val ssid = withTimeoutOrNull(4_000L) {
+            runCatching { cur.system.fetchWifiData().getOrNull()?.ssid }.getOrNull()
+        }.orEmpty()
+        val ssidStem = ssid.removeSuffix(".OSC").removeSuffix(".ONE").trim()
+        val hint = CameraSdk.state.value.shortName.trim()
+
+        val scanner = CameraDevice.get(ConnectType.BLE)
+        val found = withTimeoutOrNull(12_000L) {
+            suspendCancellableCoroutine<List<BleDeviceCore>> { cont ->
+                val list = mutableListOf<BleDeviceCore>()
+                fun finishOnce() {
+                    if (cont.isActive) {
+                        runCatching { scanner.stopScan() }
+                        cont.resume(list.toList())
+                    }
+                }
+                cont.invokeOnCancellation { runCatching { scanner.stopScan() } }
+                try {
+                    scanner.scan(9_000L, object : BleScanCallback {
+                        override fun onStarted() {}
+                        override fun onScanning(bleDevice: BleDeviceCore) {
+                            if (list.none { it.address == bleDevice.address }) list.add(bleDevice)
+                            if (ssidStem.isNotEmpty() && bleDevice.name == ssidStem) finishOnce()
+                        }
+                        override fun onFinished(bleDeviceList: List<BleDeviceCore>) {
+                            bleDeviceList.forEach { b -> if (list.none { it.address == b.address }) list.add(b) }
+                            finishOnce()
+                        }
+                        override fun onError(throwable: Throwable) { finishOnce() }
+                    })
+                } catch (t: Throwable) {
+                    if (cont.isActive) cont.resume(emptyList())
+                }
+            }
+        }.orEmpty()
+
+        val target = found.firstOrNull { ssidStem.isNotEmpty() && it.name == ssidStem }
+            ?: found.firstOrNull { hint.isNotEmpty() && (it.name ?: "").contains(hint, ignoreCase = true) }
+            ?: found.singleOrNull()
+            ?: return Result.failure(Throwable("Camera Bluetooth not found for Wi-Fi switch"))
+
+        val ble = CameraDevice.get(ConnectType.BLE)
+        try {
+            val cr = withTimeoutOrNull(20_000L) {
+                runCatching { ble.connect(target, true) }.getOrNull()
+            } ?: return Result.failure(Throwable("BLE connect timed out"))
+            if (cr.isFailure) {
+                return Result.failure(cr.exceptionOrNull() ?: Throwable("BLE connect failed"))
+            }
+            // resetCameraWiFi reads cached FIRMWAREREVISION synchronously and fails locally if unset.
+            withTimeoutOrNull(6_000L) { runCatching { ble.system.fetchFirmwareRevision().getOrNull() }.getOrNull() }
+            val res: Result<*>? = withTimeoutOrNull(15_000L) {
+                runCatching { block(ble) }.getOrElse { Result.failure<Unit>(it) }
+            }
+            return when {
+                res == null -> Result.failure(Throwable("BLE Wi-Fi command timed out"))
+                res.isFailure -> Result.failure(res.exceptionOrNull() ?: Throwable("Wi-Fi switch failed"))
+                else -> Result.success(Unit)
+            }
+        } finally {
+            runCatching { ble.release() }
+        }
     }
 
     suspend fun calibrateGyro(): Result<String> = runTask("Calibrating gyro… keep camera still") {
