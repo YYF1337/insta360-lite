@@ -1,5 +1,8 @@
 package com.insta360lite.app.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,10 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,11 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.insta360lite.app.R
 import com.insta360lite.app.core.sdk.CameraSdk
 import com.insta360lite.app.core.i18n.tr
@@ -68,6 +77,14 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
             onDismiss()
             onConnectedOpenCapture?.invoke()
         }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) CameraSdk.recheckRadioIssue(ctx)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     BackHandler(onBack = onDismiss)
     val noIndication = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -212,6 +229,65 @@ fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)
             }
         }
     }
+
+    if (st.radioIssue.isNotEmpty()) {
+        val showBtBtn = st.radioIssue == "bt" || st.radioIssue == "both"
+        val showWifiBtn = st.radioIssue == "wifi" || st.radioIssue == "both"
+        AlertDialog(
+            onDismissRequest = { CameraSdk.clearRadioIssue() },
+            containerColor = KPanel,
+            title = {
+                Text(
+                    tr(when (st.radioIssue) {
+                        "bt" -> "Bluetooth is off"
+                        "wifi" -> "Wi-Fi is off"
+                        else -> "Wi-Fi and Bluetooth are off"
+                    }),
+                    color = KText,
+                )
+            },
+            text = {
+                Text(
+                    tr(when (st.radioIssue) {
+                        "bt" -> "Enable Bluetooth to find and connect to the camera."
+                        "wifi" -> "Enable Wi-Fi to connect to the camera's hotspot."
+                        else -> "Enable Bluetooth and Wi-Fi to find and connect to the camera."
+                    }),
+                    color = KDim,
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (showWifiBtn) {
+                        TextButton(onClick = { openWifiSettings(ctx) }) {
+                            Text(tr("Turn on Wi-Fi"), color = Color(0xFFB89600))
+                        }
+                    }
+                    if (showBtBtn) {
+                        TextButton(onClick = { openBluetoothSettings(ctx) }) {
+                            Text(tr("Turn on Bluetooth"), color = Color(0xFFB89600))
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { CameraSdk.clearRadioIssue() }) {
+                    Text(tr("Cancel"), color = KDim)
+                }
+            },
+        )
+    }
+}
+
+private fun openWifiSettings(ctx: Context) {
+    runCatching { ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+}
+
+private fun openBluetoothSettings(ctx: Context) {
+    runCatching { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
 }
 
 private fun cleanDeviceLabel(raw: String): String {

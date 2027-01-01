@@ -1,6 +1,7 @@
 package com.insta360lite.app.core.sdk
 
 import android.app.Application
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -8,6 +9,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import com.arashivision.inskmp.insble.data.BleDeviceCore
 import com.arashivision.sdk.camera.InstaCameraSDK
@@ -51,6 +53,8 @@ data class DeviceStatus(
     val wifiSsid: String = "",
     val wifiPwd: String = "",
     val wifiChannel: Int = 0,
+    /** Empty when fine; otherwise "bt", "wifi", or "both" indicating which radios are switched off. */
+    val radioIssue: String = "",
 )
 
 /**
@@ -169,11 +173,68 @@ object CameraSdk {
         return prefixes.any { up.startsWith(it) }
     }
 
+    private fun isBluetoothEnabled(ctx: Context): Boolean {
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return true
+        val adapter = bm.adapter ?: return true
+        return runCatching { adapter.isEnabled }.getOrDefault(true)
+    }
+
+    private fun isWifiEnabled(ctx: Context): Boolean {
+        val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return true
+        return runCatching { wm.isWifiEnabled }.getOrDefault(true)
+    }
+
+    private fun radioIssueMessage(issue: String): String = when (issue) {
+        "bt" -> "Bluetooth is off. Turn on Bluetooth to find and connect to the camera."
+        "wifi" -> "Wi-Fi is off. Turn on Wi-Fi to connect to the camera hotspot."
+        "both" -> "Wi-Fi and Bluetooth are off. Turn both on to connect to the camera."
+        else -> ""
+    }
+
+    /** Returns non-empty issue key when required radios are off and blocks the connect/scan action. */
+    private fun checkRadios(ctx: Context, needBt: Boolean, needWifi: Boolean): String {
+        val btOff = needBt && !isBluetoothEnabled(ctx)
+        val wifiOff = needWifi && !isWifiEnabled(ctx)
+        val issue = when {
+            btOff && wifiOff -> "both"
+            btOff -> "bt"
+            wifiOff -> "wifi"
+            else -> ""
+        }
+        if (issue.isNotEmpty()) {
+            _state.value = _state.value.copy(
+                connecting = false,
+                scanning = false,
+                radioIssue = issue,
+                message = radioIssueMessage(issue),
+            )
+        }
+        return issue
+    }
+
+    /** Re-check after returning from system settings; clears the prompt once the missing radios are on. */
+    fun recheckRadioIssue(ctx: Context) {
+        val issue = _state.value.radioIssue
+        if (issue.isEmpty()) return
+        val btOk = if (issue == "bt" || issue == "both") isBluetoothEnabled(ctx) else true
+        val wifiOk = if (issue == "wifi" || issue == "both") isWifiEnabled(ctx) else true
+        if (btOk && wifiOk) {
+            _state.value = _state.value.copy(radioIssue = "", message = "")
+        }
+    }
+
+    fun clearRadioIssue() {
+        if (_state.value.radioIssue.isNotEmpty()) {
+            _state.value = _state.value.copy(radioIssue = "")
+        }
+    }
+
     /** Connect when the phone is already joined to the camera hotspot. */
     fun connectWifi(ctx: Context) {
         val cur = _state.value
         if (cur.connecting || cur.connected) return
-        _state.value = cur.copy(connecting = true, message = "Connecting via Wi-Fi…")
+        if (checkRadios(ctx, needBt = false, needWifi = true).isNotEmpty()) return
+        _state.value = cur.copy(connecting = true, radioIssue = "", message = "Connecting via Wi-Fi…")
         val handle = wlan0NetworkHandle(ctx)
         if (handle == -1L) {
             _state.value = _state.value.copy(connecting = false, message = "Not on camera Wi-Fi; use Find device to scan")
@@ -192,8 +253,9 @@ object CameraSdk {
     /** BLE scan for nearby cameras. */
     fun startScan(ctx: Context) {
         if (_state.value.scanning) return
+        if (checkRadios(ctx, needBt = true, needWifi = true).isNotEmpty()) return
         foundBle.clear()
-        _state.value = _state.value.copy(scanning = true, devices = emptyList(), message = "Scanning…")
+        _state.value = _state.value.copy(scanning = true, radioIssue = "", devices = emptyList(), message = "Scanning…")
         scope.launch {
             val cam = CameraDevice.get(ConnectType.BLE)
             scanDevice = cam
@@ -236,11 +298,13 @@ object CameraSdk {
         val bleDevice = foundBle.getOrNull(index) ?: return
         if (_state.value.connecting) return
         val app = appCtx ?: return
+        if (checkRadios(app, needBt = true, needWifi = true).isNotEmpty()) return
         val bleLabel = bleDevice.name.orEmpty()
         val bleHint = com.insta360lite.app.ui.components.CameraImages.modelHintFromRaw(bleLabel)
         scope.launch {
             _state.value = _state.value.copy(
                 connecting = true,
+                radioIssue = "",
                 model = if (bleHint.isNotEmpty()) "Insta360 $bleHint" else _state.value.model,
                 shortName = bleHint.ifEmpty { _state.value.shortName },
                 message = "Connecting Bluetooth…",

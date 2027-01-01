@@ -430,6 +430,17 @@ private val ZH_MAP: Map<String, String> = mapOf(
     "License:" to "许可证：",
     "System:" to "系统：",
     "Activation date:" to "激活日期：",
+    "Bluetooth is off" to "蓝牙未开启",
+    "Wi-Fi is off" to "Wi-Fi 未开启",
+    "Wi-Fi and Bluetooth are off" to "Wi-Fi 和蓝牙未开启",
+    "Enable Bluetooth to find and connect to the camera." to "开启蓝牙后才能搜索并连接相机。",
+    "Enable Wi-Fi to connect to the camera's hotspot." to "开启 Wi-Fi 后才能连接相机热点。",
+    "Enable Bluetooth and Wi-Fi to find and connect to the camera." to "开启蓝牙和 Wi-Fi 后才能搜索并连接相机。",
+    "Turn on Wi-Fi" to "开启 Wi-Fi",
+    "Turn on Bluetooth" to "开启蓝牙",
+    "Bluetooth is off. Turn on Bluetooth to find and connect to the camera." to "蓝牙未开启，请开启蓝牙后再搜索连接相机。",
+    "Wi-Fi is off. Turn on Wi-Fi to connect to the camera hotspot." to "Wi-Fi 未开启，请开启 Wi-Fi 后再连接相机热点。",
+    "Wi-Fi and Bluetooth are off. Turn both on to connect to the camera." to "Wi-Fi 和蓝牙未开启，请同时开启后再连接相机。",
 )
 
 private val ZH_PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
