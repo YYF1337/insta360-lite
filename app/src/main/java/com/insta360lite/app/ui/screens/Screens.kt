@@ -1,431 +1,319 @@
 package com.insta360lite.app.ui.screens
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arashivision.sdk.camera.core.model.ConnectType
 import com.insta360lite.app.R
 import com.insta360lite.app.core.data.NavBus
 import com.insta360lite.app.core.data.SettingsPrefs
 import com.insta360lite.app.core.edit.VideoEditEngine
+import com.insta360lite.app.core.i18n.tr
 import com.insta360lite.app.core.media.MediaEntry
 import com.insta360lite.app.core.media.MediaLibrary
 import com.insta360lite.app.core.sdk.CameraSdk
-import com.insta360lite.app.ui.components.OColors
-import com.insta360lite.app.ui.components.OImage
-import com.insta360lite.app.ui.components.PressBox
-import com.insta360lite.app.ui.components.KThemeSelector
+import com.insta360lite.app.core.sdk.DeviceStatus
+import com.insta360lite.app.ui.components.*
 import com.insta360lite.app.ui.theme.LocalAppPalette
-import com.insta360lite.app.core.i18n.tr
+import java.util.Locale
 
-/**
- * Non-community, non-AI Home page following official light theme and card metrics.
- */
 @Composable
 fun HomeScreen(
-    onOpenCapture: () -> Unit = {},
-    onOpenDetail: (MediaEntry) -> Unit = {},
-    onOpenLiveStream: () -> Unit = {},
-    onOpenDrafts: () -> Unit = {},
+    onOpenCapture: () -> Unit,
+    onOpenDetail: (MediaEntry) -> Unit,
+    onOpenLiveStream: () -> Unit,
+    onOpenDrafts: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEdit: () -> Unit,
+    onOpenGps: () -> Unit,
 ) {
     val st by CameraSdk.state.collectAsState()
     val lib by MediaLibrary.state.collectAsState()
-
-    LaunchedEffect(Unit) { MediaLibrary.reload() }
     val pal = LocalAppPalette.current
-    val mainBg = if (pal.dark) pal.pageBg else Color.White
-
-    Column(
-        Modifier.fillMaxSize().background(mainBg).statusBarsPadding().verticalScroll(rememberScrollState()),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp).height(27.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PressBox(
-                modifier = Modifier.clip(RoundedCornerShape(50.dp)).background(pal.cardAltBg)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                onClick = { if (st.connected) onOpenCapture() else NavBus.deviceSheetRequests.intValue++ },
-                scaleDown = 0.95f,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(if (st.connected) st.shortName.ifEmpty { "Camera Connected" } else "Connect Camera"),
-                        fontSize = 12.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    OImage(R.drawable.oi_arrow_small, 11.dp, tint = pal.iconTint)
+    val recent = remember(lib.localItems) { lib.recentDownloads() }
+    Column(Modifier.fillMaxSize().background(if (pal.dark) pal.pageBg else Color.White)
+        .statusBarsPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 74.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Insta360", fontSize = 25.sp, letterSpacing = (-.8).sp, fontWeight = FontWeight.ExtraBold, color = KText)
+                Spacer(Modifier.width(7.dp))
+                Text("Lite", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp,
+                    modifier = Modifier.background(KAccent, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
+                Spacer(Modifier.weight(1f))
+                if (st.connected) IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, tr("Device Settings"), tint = KText) }
+            }
+            CameraCard(st, onOpenCapture)
+            ActiveTrack(onOpenGps)
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Shortcut(R.drawable.oi_tab_album_norm, "Open album", Modifier.weight(1f), onOpenAlbum)
+                Shortcut(R.drawable.oi_tab_edit_norm, "Drafts", Modifier.weight(1f), onOpenDrafts)
+                Shortcut(null, "Live Stream", Modifier.weight(1f), onOpenLiveStream)
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Recent downloads"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KText,
+                    modifier = Modifier.weight(1f))
+                if (lib.localItems.isNotEmpty()) Row(Modifier.clickable(role = Role.Button, onClick = onOpenAlbum)
+                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("View all"), fontSize = 13.sp, color = KDim)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KDim, modifier = Modifier.size(18.dp))
                 }
             }
-            Spacer(Modifier.weight(1f))
-            PressBox(onClick = onOpenLiveStream) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = pal.textPrimary, modifier = Modifier.size(16.dp))
-                    Text(tr("RTMP Live"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(9.33.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(119.dp)) {
-            PressBox(
-                modifier = Modifier.weight(177f).fillMaxSize().clip(RoundedCornerShape(12.dp)).background(OColors.Yellow),
-                onClick = onOpenCapture,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CameraOutlineGlyph()
-                    Spacer(Modifier.height(8.dp))
-                    Text(tr("Capture"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(177f).fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(4.dp)).background(pal.cardAltBg)
-                        .clickable { onOpenLiveStream() },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(tr("Live Stream"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(4.dp)).background(pal.cardAltBg)
-                        .clickable { onOpenDrafts() },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(tr("Drafts"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
-                }
-            }
-        }
-
-        Text(tr("Local Works"),
-            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary,
-            modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp),
-        )
-
-        if (lib.localItems.isEmpty()) {
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(180.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(pal.cardAltBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr("No local works yet"), fontSize = 14.sp, color = pal.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Text(tr("Shoot on camera or download from Album"), fontSize = 12.sp, color = pal.textSecondary)
-                }
-            }
-        } else {
-            val items = lib.localItems
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 1200.dp).padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                userScrollEnabled = false,
-            ) {
-                items(items.take(60), key = { it.key }) { entry ->
-                    Box(
-                        Modifier.aspectRatio(1f).background(pal.cardAltBg)
-                            .clickable { onOpenDetail(entry) },
-                    ) {
-                        LocalThumb(entry)
+            if (recent.isEmpty()) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(KPanelHigh)
+                    .padding(horizontal = 24.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (lib.loadingLocal) CircularProgressIndicator(Modifier.size(28.dp), color = KAction, strokeWidth = 2.dp)
+                    else if (lib.localError || lib.localItems.isNotEmpty()) {
+                        val error = lib.localError
+                        Text(tr(if (error) "Could not load media" else "Incomplete downloads"), color = KText,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        TextButton(onClick = if (error) MediaLibrary::reload else onOpenAlbum) {
+                            Text(tr(if (error) "Retry" else "Open album"), color = KAction)
+                        }
+                    } else {
+                        OImage(R.drawable.oi_me_backup, 32.dp, tint = KDim)
+                        Spacer(Modifier.height(10.dp))
+                        Text(tr("No downloads yet"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KText)
+                        Text(tr("Download from your camera or edit videos already on this phone."), fontSize = 13.sp,
+                            lineHeight = 19.sp, color = KDim, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = onOpenEdit) {
+                            Text(tr("Edit phone videos"), color = KAction, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KAction, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
+            } else recent.chunked(3).forEach { entries ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    entries.forEach { entry ->
+                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(KPanelHigh)
+                            .clickable(role = Role.Button, onClickLabel = entry.fileName) { onOpenDetail(entry) }) {
+                            LocalThumb(entry)
+                        }
+                    }
+                    repeat(3 - entries.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
-        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun ActiveTrack(open: () -> Unit) {
+    val gps by com.insta360lite.app.core.location.GpsTracker.state.collectAsState()
+    if (!gps.tracking) return
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(KPanelHigh)
+        .clickable(role = Role.Button, onClick = open).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        OImage(R.drawable.oi_me_gps, 20.dp, tint = KAction)
+        Text(tr("GPS recording"), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        Text("%.2f km".format(gps.distanceKm), fontSize = 13.sp, color = KAction)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KDim)
+    }
+}
+
+@Composable
+internal fun CameraCard(st: DeviceStatus, open: () -> Unit) {
+    val dark = LocalAppPalette.current.dark
+    val colors = if (dark) listOf(Color(0xFF26282D), Color(0xFF383A3F)) else listOf(Color(0xFFF3F4F6), Color(0xFFE6E8EC))
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(colors))) {
+        val narrow = maxWidth < 330.dp
+        val artWidth = (maxWidth * if (narrow) .39f else .43f).coerceAtMost(240.dp)
+        val artHeight = if (maxWidth < 330.dp) 168.dp else 196.dp
+        Box(Modifier.align(Alignment.CenterEnd).width(artWidth).height(artHeight), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val radius = size.minDimension * .43f
+                val origin = Offset(size.width * .54f, size.height * .52f)
+                drawCircle(KAccent.copy(alpha = if (dark) .27f else .72f), radius, origin)
+                drawCircle(KAccent.copy(alpha = if (dark) .24f else .44f), radius * 1.13f, origin, style = Stroke(1.dp.toPx()))
+            }
+            if (st.connected) {
+                Image(painterResource(CameraImages.forModel(st.cameraType, st.model)), null, modifier = Modifier.requiredSize(artHeight))
+            } else {
+                Image(painterResource(R.drawable.oi_cam_ace_pro2), null,
+                    modifier = Modifier.offset(x = -artWidth * .12f, y = artHeight * .11f).requiredSize(artWidth * .90f))
+                Image(painterResource(R.drawable.oi_cam_x5), null,
+                    modifier = Modifier.offset(x = artWidth * .17f, y = -artHeight * .045f).requiredSize(artHeight * .94f).rotate(9f))
+            }
+        }
+        Column(Modifier.padding(start = if (narrow) 14.dp else 20.dp, top = 22.dp, end = artWidth, bottom = 22.dp).heightIn(min = 158.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(7.dp).background(if (st.connected) Color(0xFF27B27C) else KDim, CircleShape))
+                val status = when {
+                    st.connected -> if (st.transport == ConnectType.USB) "USB connected" else "Wi-Fi connected"
+                    st.connecting -> "Connecting…"
+                    else -> "Not connected"
+                }
+                Text(tr(status), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KDim)
+            }
+            Text(if (st.connected) st.shortName.ifBlank { st.model } else tr("My camera"),
+                color = KText, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (st.connected) {
+                val storage = if (st.storageTotalGb > 0) "  ·  %.1f GB".format(Locale.ROOT, st.storageFreeGb) else ""
+                Text(tr(st.batteryText) + storage, color = if (st.lowBattery) KRed else KDim, fontSize = 13.sp)
+            } else Text(if (narrow) "BLE  /  Wi-Fi  /  USB" else "Bluetooth  /  Wi-Fi  /  USB", color = KDim, fontSize = 12.sp, lineHeight = 17.sp)
+            Box(Modifier.clip(CircleShape).background(KAccent).clickable(role = Role.Button, onClick = open)
+                .heightIn(min = 48.dp).padding(horizontal = if (narrow) 10.dp else 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(tr(if (st.connected) "Open camera" else "Connect Camera"), fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold, color = Color.Black, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shortcut(icon: Int?, label: String, modifier: Modifier, action: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(KPanelHigh).clickable(role = Role.Button, onClick = action)
+        .heightIn(min = 92.dp).padding(vertical = 8.dp, horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        if (icon != null) OImage(icon, 26.dp, tint = KText)
+        else Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(26.dp), tint = KText)
+        Text(tr(label), color = KText, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun LocalThumb(entry: MediaEntry) {
-    var bmp by remember(entry.key) { mutableStateOf<Bitmap?>(MediaLibrary.cachedThumb(entry.key)) }
-    LaunchedEffect(entry.key) { if (bmp == null) bmp = MediaLibrary.loadThumb(entry) }
-    val b = bmp
-    if (b != null) {
-        Image(bitmap = b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    }
-    if (entry.isVideo) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(24.dp))
-        }
+    val bmp = rememberMediaThumbnail(entry)
+    Box(Modifier.fillMaxSize()) {
+        bmp?.let { Image(it.asImageBitmap(), entry.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (entry.isVideo) Text(entry.durationText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0x99000000), RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 2.dp))
     }
 }
 
 @Composable
-private fun CameraOutlineGlyph() {
-    Canvas(Modifier.size(28.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.085f)
-        val dark = Color(0xFF0F0F0D)
-        drawRoundRect(
-            color = dark,
-            topLeft = Offset(w * 0.08f, h * 0.28f),
-            size = androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.62f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.12f),
-            style = stroke,
-        )
-        drawLine(dark, Offset(w * 0.34f, h * 0.28f), Offset(w * 0.40f, h * 0.14f), strokeWidth = w * 0.085f)
-        drawLine(dark, Offset(w * 0.40f, h * 0.14f), Offset(w * 0.62f, h * 0.14f), strokeWidth = w * 0.085f)
-        drawLine(dark, Offset(w * 0.62f, h * 0.14f), Offset(w * 0.66f, h * 0.28f), strokeWidth = w * 0.085f)
-        drawCircle(dark, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.59f), style = stroke)
-    }
-}
-
-/** Official fragment_story.xml (v2.39.0) clean-room non-AI replica. */
-@Composable
-fun EditScreen(
-    onOpenEditor: () -> Unit = {},
-    onOpenDrafts: () -> Unit = {},
-    onOpenLiveStream: () -> Unit = {},
-) {
-    LaunchedEffect(Unit) {
-        VideoEditEngine.init(com.insta360lite.app.core.media.AppHolderCtx.get())
-    }
-    var catIndex by remember { mutableStateOf(0) }
-    val categories = listOf("FlashCut", "3-Clip Collage", "Pano Shot", "Beat Sync", "Slow Motion")
-    val allTemplates = listOf(
-        TplCard("Moto Trail", null, false, R.drawable.oi_tpl_0, "FlashCut", setOf(0, 2)),
-        TplCard("Speed Blur", null, false, R.drawable.oi_tpl_1, "Slow Motion", setOf(0, 4)),
-        TplCard("2026 Memory Wheel", "Beat Sync", true, R.drawable.oi_tpl_2, "Beat Sync", setOf(0, 3)),
-        TplCard("360 Moto Flythrough", "Pano Shot", false, R.drawable.oi_tpl_3, "Pano Shot", setOf(0, 1, 2)),
-        TplCard("Collage Triptych", null, true, R.drawable.oi_tpl_0, "3-Clip Collage", setOf(1)),
-        TplCard("Rhythm Cut", "Beat Sync", false, R.drawable.oi_tpl_1, "Beat Sync", setOf(3)),
-        TplCard("Action Slowdown", null, false, R.drawable.oi_tpl_2, "Slow Motion", setOf(4)),
-        TplCard("Pano Horizon", "Pano Shot", false, R.drawable.oi_tpl_3, "Pano Shot", setOf(2)),
-    )
-    val visible = if (catIndex == 0) allTemplates.take(6) else allTemplates.filter { catIndex in it.cats }.ifEmpty { allTemplates.take(2) }
-
+fun EditScreen(onOpenEditor: () -> Unit, onOpenDrafts: () -> Unit) {
+    val project by VideoEditEngine.project.collectAsState()
+    val task by VideoEditEngine.exportState.collectAsState()
+    val export = task.forProject(project)
+    var confirm by rememberSaveable { mutableStateOf(false) }
     val pal = LocalAppPalette.current
-    val mainBg = if (pal.dark) pal.pageBg else Color.White
-    Column(Modifier.fillMaxSize().background(mainBg).statusBarsPadding().verticalScroll(rememberScrollState())) {
-        // Row 1: Event Center capsule (left, 20dp) + non-AI live entry (right)
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp).height(27.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PressBox(
-                modifier = Modifier.clip(RoundedCornerShape(50.dp)).background(pal.cardAltBg)
-                    .padding(start = 13.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                onClick = { catIndex = 0 },
-                scaleDown = 0.95f,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Event Center"), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = pal.textPrimary)
-                    Spacer(Modifier.width(2.dp))
-                    OImage(R.drawable.oi_arrow_small, 13.dp, tint = pal.iconTint)
+    val hasClips = project.clips.isNotEmpty()
+    fun open(preset: String? = null) {
+        NavBus.pendingTemplate.value = preset
+        onOpenEditor()
+    }
+    fun create() {
+        VideoEditEngine.newProject()
+        open()
+    }
+    if (confirm) KConfirmDialog(
+        "Start a new project?", "Unsaved edits will be replaced. Saved drafts will stay available.", "New project",
+        onConfirm = { confirm = false; create() }, onDismiss = { confirm = false },
+    )
+    Column(Modifier.fillMaxSize().background(if (pal.dark) pal.pageBg else Color.White)
+        .statusBarsPadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 74.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Video editor"), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = KText, modifier = Modifier.weight(1f))
+                Row(Modifier.clip(CircleShape).background(KPanelHigh).clickable(role = Role.Button, onClick = onOpenDrafts)
+                    .heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Drafts"), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KText, modifier = Modifier.size(18.dp))
                 }
             }
-            Spacer(Modifier.weight(1f))
-            PressBox(onClick = onOpenLiveStream) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = pal.textPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(2.dp))
-                    Text(tr("RTMP Live"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary)
-                }
-            }
-        }
-
-        // Hero area: left yellow card 177dp + 14dp gap + right two #F2F4F6 cards (4dp corners)
-        Spacer(Modifier.height(9.33.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(119.dp)) {
-            PressBox(
-                modifier = Modifier.weight(177f).fillMaxSize().clip(RoundedCornerShape(12.dp)).background(OColors.Yellow),
-                onClick = {
-                    NavBus.pendingTemplate.value = null
-                    VideoEditEngine.updateProject { it.copy(clips = emptyList()) }
-                    onOpenEditor()
-                },
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CameraOutlineGlyph()
-                    Spacer(Modifier.height(8.dp))
-                    Text(tr("Create a Video"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = OColors.TextMain)
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(177f).fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(4.dp)).background(pal.cardAltBg)
-                        .clickable {
-                            NavBus.pendingTemplate.value = "FlashCut"
-                            onOpenEditor()
-                        },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(tr("Create a Video"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(4.dp)).background(pal.cardAltBg)
-                        .clickable { onOpenDrafts() },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(tr("Drafts"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.textPrimary, modifier = Modifier.padding(start = 20.dp))
-                }
-            }
-        }
-
-        // Category tabs: v_tiny_program_tab, text 16sp, indicator 22x2dp #FFD400
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, top = 13.dp).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            categories.forEachIndexed { idx, label ->
-                val sel = catIndex == idx
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(end = 20.dp).clickable { catIndex = idx },
-                ) {
-                    Text(tr(label),
-                        fontSize = 16.sp,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                        color = if (sel) pal.textPrimary else pal.textSecondary,
-                        lineHeight = 20.sp,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Box(
-                        Modifier.width(22.dp).height(2.dp)
-                            .background(if (sel) OColors.Yellow else Color.Transparent, RoundedCornerShape(1.dp)),
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(15.67.dp))
-        visible.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                TemplateCardItem(Modifier.weight(1f), pair[0]) {
-                    NavBus.pendingTemplate.value = it.preset
-                    onOpenEditor()
-                }
-                Spacer(Modifier.width(14.67.dp))
-                if (pair.size > 1) {
-                    TemplateCardItem(Modifier.weight(1f), pair[1]) {
-                        NavBus.pendingTemplate.value = it.preset
-                        onOpenEditor()
+            PressBox(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(KAccent),
+                scaleDown = .98f, onClick = {
+                    when {
+                        export.exporting -> open()
+                        hasClips -> confirm = true
+                        else -> create()
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                }) {
+                Row(Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(tr(if (export.exporting) "Exporting…" else "New project"), color = Color.Black,
+                            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(if (export.exporting) "${(export.progress * 100).toInt()}%" else tr("Trim, split and combine videos"),
+                            color = Color(0xFF403600), fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                    Icon(if (export.exporting) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.Add, null, tint = KAccent,
+                        modifier = Modifier.size(54.dp).background(Color.Black, CircleShape).padding(12.dp))
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            if (hasClips && !export.exporting) {
+                Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(KPanelHigh)
+                    .clickable(role = Role.Button) { open() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("Continue editing"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KText)
+                        val sec = project.estimatedOutputMs / 1000
+                        val name = if (project.name == "Project") tr("Project") else project.name
+                        Text("$name  ·  ${project.ratio}  ·  " + "%02d:%02d".format(Locale.ROOT, sec / 60, sec % 60), color = KDim,
+                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KDim)
+                }
+            }
+            Spacer(Modifier.height(26.dp))
+            Text(tr("Quick presets"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KText)
+            Text(tr(if (hasClips) "Apply a preset to your current project. You can undo it." else "Pick a style, then add your videos."),
+                fontSize = 13.sp, lineHeight = 18.sp, color = KDim, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
+            presets.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { item ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(KPanelHigh)
+                            .clickable(enabled = !export.exporting, role = Role.Button) { open(item.key) }) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1.65f).clip(RoundedCornerShape(14.dp))) {
+                                Image(painterResource(item.thumb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                                Text(tr(item.title), color = KText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(tr(item.detail), color = KDim, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
-private data class TplCard(
-    val title: String,
-    val tag: String?,
-    val isNew: Boolean,
-    val thumb: Int,
-    val preset: String,
-    val cats: Set<Int>,
+private data class EditPreset(val key: String, val title: String, val detail: String, val thumb: Int)
+private val presets = listOf(
+    EditPreset("FlashCut", "FlashCut", "2.5s per clip · 1.25×", R.drawable.oi_tpl_0),
+    EditPreset("Slow Motion", "Slow Motion", "Half speed · 0.5×", R.drawable.oi_tpl_1),
+    EditPreset("Beat Sync", "Rhythm Cut", "1.5s per clip · 1.5×", R.drawable.oi_tpl_2),
+    EditPreset("Pano Shot", "Wide & vivid", "16:9 · Vivid color", R.drawable.oi_tpl_3),
 )
 
-@Composable
-private fun TemplateCardItem(modifier: Modifier = Modifier, item: TplCard, onClick: (TplCard) -> Unit) {
-    val pal = LocalAppPalette.current
-    Column(modifier.clickable { onClick(item) }) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(6.dp)).background(pal.cardAltBg),
-        ) {
-            Image(
-                painter = painterResource(id = item.thumb),
-                contentDescription = item.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            if (item.isNew) {
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(top = 8.dp, start = 8.dp)
-                        .size(width = 26.dp, height = 14.dp)
-                        .clip(RoundedCornerShape(4.dp)).background(OColors.NewRed),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(tr("NEW"), color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold, lineHeight = 8.sp)
-                }
-            }
-            val bakedTag = item.thumb == R.drawable.oi_tpl_2 || item.thumb == R.drawable.oi_tpl_3
-            if (item.tag != null && !bakedTag) {
-                Row(
-                    Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp)
-                        .height(20.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x403D3D3D))
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(2.dp))
-                    Text(tr(item.tag), color = Color.White, fontSize = 10.sp, maxLines = 1)
-                }
-            }
-        }
-        Box(Modifier.height(33.dp), contentAlignment = Alignment.TopStart) {
-            Text(tr(item.title),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = pal.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
-}
-
-/** Official Me page (v2.39.0) clean-room replica: no login row, no cloud promo card. */
 @Composable
 fun MeScreen(onOpen: (String) -> Unit = {}) {
     val status by CameraSdk.state.collectAsState()
@@ -492,44 +380,25 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
             }
 
             Spacer(Modifier.height(14.dp))
-            if (status.connected) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    MeFeatureCell(
-                        modifier = Modifier.weight(1f),
-                        icon = R.drawable.oi_me_backup,
-                        title = "Auto backup",
-                        badge = if (settings.autoDownloadOnConnect) "On" else "Not set up",
-                    ) { onOpen("autoBackup") }
-                    MeFeatureCell(
-                        modifier = Modifier.weight(1f),
-                        icon = R.drawable.oi_me_firmware,
-                        title = "Firmware Version",
-                        badge = null,
-                    ) { onOpen("firmwareUpdate") }
-                    MeFeatureCell(
-                        modifier = Modifier.weight(1f),
-                        icon = R.drawable.oi_me_dev_settings,
-                        title = "Device Settings",
-                        badge = null,
-                    ) { onOpen("devSettings") }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.weight(0.35f))
-                    MeFeatureCell(
-                        modifier = Modifier.weight(1f),
-                        icon = R.drawable.oi_me_firmware,
-                        title = "Firmware Version",
-                        badge = null,
-                    ) { onOpen("firmwareUpdate") }
-                    MeFeatureCell(
-                        modifier = Modifier.weight(1f),
-                        icon = R.drawable.oi_me_dev_settings,
-                        title = "Device Settings",
-                        badge = null,
-                    ) { onOpen("devSettings") }
-                    Spacer(Modifier.weight(0.35f))
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                MeFeatureCell(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.oi_me_backup,
+                    title = "Auto backup",
+                    badge = if (settings.autoDownloadOnConnect) "On" else null,
+                ) { onOpen("autoBackup") }
+                MeFeatureCell(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.oi_me_firmware,
+                    title = "Firmware Version",
+                    badge = null,
+                ) { onOpen("firmwareUpdate") }
+                MeFeatureCell(
+                    modifier = Modifier.weight(1f),
+                    icon = R.drawable.oi_me_dev_settings,
+                    title = "Device Settings",
+                    badge = null,
+                ) { onOpen("devSettings") }
             }
         }
 
@@ -604,7 +473,7 @@ private fun MeFeatureCell(
     Column(modifier = modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.TopCenter) {
             OImage(icon, 24.dp, modifier = Modifier.padding(top = 10.dp), tint = pal.iconTint)
-            if (badge != null && badge != "On") {
+            if (badge != null) {
                 Box(
                     Modifier.clip(RoundedCornerShape(50.dp)).background(OColors.Yellow)
                         .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -614,7 +483,7 @@ private fun MeFeatureCell(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(tr(title), fontSize = 11.sp, color = pal.textPrimary, textAlign = TextAlign.Center, maxLines = 1)
+        Text(tr(title), fontSize = 11.sp, color = pal.textPrimary, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
     }
 }
 

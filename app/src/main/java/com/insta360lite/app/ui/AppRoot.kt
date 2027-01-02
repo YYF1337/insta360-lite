@@ -4,21 +4,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +16,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.insta360lite.app.R
 import com.insta360lite.app.core.data.NavBus
-import com.insta360lite.app.core.edit.VideoEditEngine
 import com.insta360lite.app.core.media.MediaLibrary
 import com.insta360lite.app.core.sdk.CameraSdk
 import com.insta360lite.app.core.sdk.CaptureController
@@ -73,12 +67,15 @@ import kotlinx.coroutines.launch
 import com.insta360lite.app.core.i18n.tr
 import com.insta360lite.app.core.i18n.trStatic
 
-enum class Tab(val label: String) {
-    Home("Home"),
-    Album("Album"),
-    Capture(""),
-    Edit("Edit"),
-    Me("Me"),
+enum class Tab(val label: String, val normal: Int, val active: Int, val darkNormal: Int, val darkActive: Int) {
+    Home("Home", R.drawable.oi_tab_home_norm, R.drawable.oi_tab_home_sel,
+        R.drawable.oi_tab_home_norm_dark, R.drawable.oi_tab_home_sel_dark),
+    Album("Album", R.drawable.oi_tab_album_norm, R.drawable.oi_tab_album_sel,
+        R.drawable.oi_tab_album_norm_dark, R.drawable.oi_tab_album_sel_dark),
+    Edit("Edit", R.drawable.oi_tab_edit_norm, R.drawable.oi_tab_edit_sel,
+        R.drawable.oi_tab_edit_norm_dark, R.drawable.oi_tab_edit_sel_dark),
+    Me("Me", R.drawable.oi_tab_me_norm, R.drawable.oi_tab_me_sel,
+        R.drawable.oi_tab_me_norm, R.drawable.oi_tab_me_sel),
 }
 
 @Composable
@@ -86,55 +83,72 @@ fun AppRoot() {
     val ctx = LocalContext.current
     val st by CameraSdk.state.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
-    var lastMainTab by remember { mutableStateOf(Tab.Home) }
-    var stackRaw by rememberSaveable { mutableStateOf("") }
-    val stack = remember(stackRaw) { stackRaw.split(">").filter { it.isNotBlank() } }
-    val sub = stack.lastOrNull() ?: ""
-
+    var stack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val sub = stack.lastOrNull().orEmpty()
+    val tabState = rememberSaveableStateHolder()
     var captureOpen by rememberSaveable { mutableStateOf(false) }
-    var showDeviceSheet by remember { mutableStateOf(false) }
-    var sheetFromShutter by remember { mutableStateOf(false) }
+    var showDeviceSheet by rememberSaveable { mutableStateOf(false) }
+    var sheetFromShutter by rememberSaveable { mutableStateOf(false) }
+    var detailKey by rememberSaveable { mutableStateOf("") }
+    var editClip by rememberSaveable { mutableStateOf<String?>(null) }
+    var downloadedFirst by rememberSaveable { mutableStateOf(false) }
+    val mainVisible = !captureOpen && stack.isEmpty()
+    val captureVisible = captureOpen && stack.isEmpty()
+    val pal = LocalAppPalette.current
+    val isDark = LocalIsDarkTheme.current
+    val view = LocalView.current
+    val keepAwake = captureVisible || sub == "liveStream" || sub == "firmwareUpdate"
+    DisposableEffect(view, keepAwake) {
+        val wasOn = view.keepScreenOn
+        view.keepScreenOn = wasOn || keepAwake
+        onDispose { view.keepScreenOn = wasOn }
+    }
 
     fun push(route: String) {
-        stackRaw = (stack + route).joinToString(">")
+        if (stack.lastOrNull() != route) stack = stack + route
     }
     fun pop() {
-        stackRaw = stack.dropLast(1).joinToString(">")
+        if (stack.lastOrNull() == "editor") editClip = null
+        if (stack.lastOrNull() == "mediaDetail") detailKey = ""
+        stack = stack.dropLast(1)
     }
     fun openCapture() {
-        if (st.connected) {
-            if (tab != Tab.Capture) lastMainTab = tab
-            tab = lastMainTab
-            captureOpen = true
-        } else {
+        if (st.connected) captureOpen = true
+        else {
             sheetFromShutter = true
             showDeviceSheet = true
         }
     }
+    fun openDetail(entry: com.insta360lite.app.core.media.MediaEntry) {
+        detailKey = entry.key
+        push("mediaDetail")
+    }
+    fun openAlbum(local: Boolean) {
+        downloadedFirst = local
+        if (tab != Tab.Album) tabState.removeState(Tab.Album.name)
+        captureOpen = false
+        tab = Tab.Album
+    }
 
     LaunchedEffect(NavBus.deviceSheetRequests.intValue) {
         if (NavBus.deviceSheetRequests.intValue > 0) {
+            NavBus.deviceSheetRequests.intValue = 0
             sheetFromShutter = false
             showDeviceSheet = true
         }
-    }
-    LaunchedEffect(tab) {
-        if (tab == Tab.Capture) openCapture()
     }
     LaunchedEffect(st.connected) {
         if (!st.connected && captureOpen) captureOpen = false
     }
 
-    VideoEditEngine.init(ctx)
-    CameraSdk.appContext()?.let { com.insta360lite.app.core.location.GpsTracker.init(it) }
-
     LaunchedEffect(Unit) {
         val lastToastAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
         val showOnce: (String) -> Unit = { raw ->
             val msg = raw.trim()
-            val now = System.currentTimeMillis()
-            if (msg.isNotBlank() && !msg.contains("cancelled", ignoreCase = true) && !msg.contains("Canceled", ignoreCase = true)) {
-                val prev = lastToastAt[msg] ?: 0L
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (msg.isNotBlank()) {
+                lastToastAt.entries.removeAll { now - it.value > 4_000L }
+                val prev = lastToastAt[msg] ?: -4001L
                 if (now - prev > 4_000L) {
                     lastToastAt[msg] = now
                     Toast.makeText(ctx, trStatic(msg), Toast.LENGTH_SHORT).show()
@@ -142,7 +156,14 @@ fun AppRoot() {
             }
         }
         kotlinx.coroutines.coroutineScope {
-            launch { CaptureController.events.collect { msg -> showOnce(msg) } }
+            // The SDK emits routine cancellation noise on disconnect. Keep user-requested download feedback.
+            launch {
+                CaptureController.events.collect { msg ->
+                    if (!msg.contains("cancelled", ignoreCase = true) && !msg.contains("canceled", ignoreCase = true)) {
+                        showOnce(msg)
+                    }
+                }
+            }
             launch { MediaLibrary.messages.collect { msg -> showOnce(msg) } }
         }
     }
@@ -156,66 +177,57 @@ fun AppRoot() {
         }
     }
 
-    val showBottomBar = !captureOpen && stack.isEmpty()
-    val pal = LocalAppPalette.current
-    val isDark = LocalIsDarkTheme.current
-    val rootBg = when {
-        captureOpen -> Color.Black
-        stack.isNotEmpty() -> pal.pageBg
-        tab == Tab.Album -> Color.Black
-        tab == Tab.Me -> pal.groupBg
-        else -> if (isDark) pal.pageBg else Color.White
-    }
-
-    Box(Modifier.fillMaxSize().background(rootBg)) {
-        // main_fragment_container: marginBottom = 70dp when bottom bar is visible
-        Box(Modifier.fillMaxSize().then(if (showBottomBar) Modifier.padding(bottom = 70.dp) else Modifier)) {
-            when (tab) {
-                Tab.Home -> HomeScreen(
-                    onOpenCapture = { openCapture() },
-                    onOpenDetail = { entry -> NavBus.selectedMediaKey.value = entry.key; push("mediaDetail") },
-                    onOpenLiveStream = { push("liveStream") },
-                    onOpenDrafts = { push("drafts") },
-                )
-                Tab.Album -> LibraryScreenBody(
-                    onOpenDetail = { entry -> NavBus.selectedMediaKey.value = entry.key; push("mediaDetail") },
-                    onOpenCapture = { openCapture() },
-                )
-                Tab.Edit -> EditScreen(
-                    onOpenEditor = { push("editor") },
-                    onOpenDrafts = { push("drafts") },
-                    onOpenLiveStream = { push("liveStream") },
-                )
-                Tab.Me -> MeScreen(onOpen = { route -> if (route == "capture") openCapture() else push(route) })
-                Tab.Capture -> Box(Modifier.fillMaxSize())
+    val darkSurface = isDark || captureVisible || (mainVisible && tab == Tab.Album)
+    val rootBg = if (darkSurface) Color.Black else if (mainVisible && tab != Tab.Me) Color.White else pal.pageBg
+    BoxWithConstraints(Modifier.fillMaxSize().background(rootBg)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        if (mainVisible) {
+            val rail = maxWidth >= 600.dp && (maxWidth > maxHeight || maxWidth >= 840.dp)
+            val navigation: @Composable () -> Unit = {
+                MainNavigation(tab, st.connected, rail, { tab = it }, ::openCapture)
             }
-        }
-
-        // main_bottom_bar: 70dp, exact weight + 16dp gap geometry from activity_main.xml
-        if (showBottomBar) {
-            OfficialBottomBar(
-                current = tab,
-                connected = st.connected,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                onSelect = { t -> tab = t },
-                onCenterShutter = { openCapture() },
-            )
-        }
-
-        // Equivalent of official CaptureActivity launched above MainActivity
-        if (captureOpen) {
+            Row(Modifier.fillMaxSize()) {
+                if (rail) navigation()
+                Column(Modifier.weight(1f).fillMaxHeight().then(if (rail) Modifier.navigationBarsPadding() else Modifier)) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        tabState.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                Tab.Home -> HomeScreen(
+                                    onOpenCapture = ::openCapture,
+                                    onOpenDetail = ::openDetail,
+                                    onOpenLiveStream = { push("liveStream") },
+                                    onOpenDrafts = { push("drafts") },
+                                    onOpenAlbum = { openAlbum(true) },
+                                    onOpenSettings = { push("devSettings") },
+                                    onOpenEdit = { tab = Tab.Edit },
+                                    onOpenGps = { push("gpsStats") },
+                                )
+                                Tab.Album -> LibraryScreenBody(
+                                    onOpenDetail = ::openDetail,
+                                    onOpenCapture = ::openCapture,
+                                    downloadedFirst = downloadedFirst,
+                                )
+                                Tab.Edit -> EditScreen(
+                                    onOpenEditor = { push("editor") },
+                                    onOpenDrafts = { push("drafts") },
+                                )
+                                Tab.Me -> MeScreen(onOpen = { route -> if (route == "capture") openCapture() else push(route) })
+                            }
+                        }
+                    }
+                    if (!rail) navigation()
+                }
+            }
+        } else if (captureVisible) {
             CaptureScreen(
-                onExit = { captureOpen = false; tab = lastMainTab },
+                onExit = { captureOpen = false },
                 onOpenSettings = { push("captureSettings") },
                 onOpenLiveStream = { push("liveStream") },
-                onOpenAlbum = { captureOpen = false; tab = Tab.Album },
-                onOpenDetail = { entry -> NavBus.selectedMediaKey.value = entry.key; push("mediaDetail") },
+                onOpenAlbum = { openAlbum(false) },
+                onOpenDetail = ::openDetail,
             )
-        }
-
-        // Sub-route layer sits above CaptureScreen when opened from capture top bar / menu
-        if (stack.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().background(pal.pageBg).statusBarsPadding().navigationBarsPadding()) {
+        } else {
+            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 when (sub) {
                     "devSettings" -> DeviceSettingsScreen(onBack = { pop() }, onOpen = { push(it) })
                     "storage" -> StorageScreen(onBack = { pop() })
@@ -228,10 +240,13 @@ fun AppRoot() {
                     "firmwareUpdate" -> FirmwareUpdateScreen(onBack = { pop() })
                     "autoBackup" -> AutoBackupScreen(onBack = { pop() })
                     "liveStream" -> LiveStreamScreen(onBack = { pop() })
-                    "mediaDetail" -> MediaDetailScreen(onBack = { pop() })
-                    "editor" -> EditorScreen(onBack = { pop() }, onOpenDrafts = { push("drafts") })
-                    "drafts" -> DraftsScreen(onBack = { pop() }, onOpenEditor = { pop(); push("editor") })
-                    else -> pop()
+                    "mediaDetail" -> MediaDetailScreen(key = detailKey, onBack = ::pop, onEdit = { id -> editClip = id; push("editor") })
+                    "editor" -> EditorScreen(onBack = ::pop, onOpenDrafts = { push("drafts") }, initialClip = editClip)
+                    "drafts" -> DraftsScreen(onBack = { pop() }, onOpenEditor = {
+                        pop()
+                        push("editor")
+                    })
+                    else -> LaunchedEffect(sub) { pop() }
                 }
             }
         }
@@ -249,127 +264,72 @@ fun AppRoot() {
     SideEffect {
         activityWindow?.let { w ->
             val ctl = WindowInsetsControllerCompat(w, w.decorView)
-            val darkSurfaceTop = captureOpen || (showBottomBar && tab == Tab.Album) || isDark
-            ctl.isAppearanceLightStatusBars = !darkSurfaceTop
-            ctl.isAppearanceLightNavigationBars = !(captureOpen || isDark || (showBottomBar && tab == Tab.Album))
+            ctl.isAppearanceLightStatusBars = !darkSurface
+            ctl.isAppearanceLightNavigationBars = !darkSurface
         }
     }
 }
 
-/**
- * 1:1 replica of activity_main.xml main_bottom_bar + widget_main_tab_item.xml:
- * height 70dp, horizontal padding 8dp, tabs weight=1 separated by 16dp gaps around 46dp shutter.
- */
 @Composable
-private fun OfficialBottomBar(
+private fun MainNavigation(
     current: Tab,
     connected: Boolean,
-    modifier: Modifier = Modifier,
+    rail: Boolean,
     onSelect: (Tab) -> Unit,
     onCenterShutter: () -> Unit,
 ) {
     val dark = current == Tab.Album || LocalIsDarkTheme.current
-    val barBg = if (dark) Color.Black else Color.White
-    val labelColor = if (dark) Color.White else Color(0xFF000000)
-    val noIndication = remember { MutableInteractionSource() }
-
-    Box(modifier.fillMaxWidth().height(70.dp).background(barBg)) {
-        Row(
-            Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            TabItemSlot(
-                label = "Home",
-                selRes = R.drawable.oi_tab_home_sel,
-                normRes = R.drawable.oi_tab_home_norm,
-                darkSelRes = R.drawable.oi_tab_home_sel_dark,
-                darkNormRes = R.drawable.oi_tab_home_norm_dark,
-                selected = current == Tab.Home,
-                dark = dark,
-                labelColor = labelColor,
-                onClick = { onSelect(Tab.Home) },
-                modifier = Modifier.weight(1f),
-            )
-            TabItemSlot(
-                label = "Album",
-                selRes = R.drawable.oi_tab_album_sel,
-                normRes = R.drawable.oi_tab_album_norm,
-                darkSelRes = R.drawable.oi_tab_album_sel_dark,
-                darkNormRes = R.drawable.oi_tab_album_norm_dark,
-                selected = current == Tab.Album,
-                dark = dark,
-                labelColor = labelColor,
-                onClick = { onSelect(Tab.Album) },
-                modifier = Modifier.weight(1f),
-            )
-            // marginEnd=16dp + 46dp main_capture + marginStart=16dp
-            Spacer(Modifier.width(78.dp))
-            TabItemSlot(
-                label = "Edit",
-                selRes = R.drawable.oi_tab_edit_sel,
-                normRes = R.drawable.oi_tab_edit_norm,
-                darkSelRes = R.drawable.oi_tab_edit_sel_dark,
-                darkNormRes = R.drawable.oi_tab_edit_norm_dark,
-                selected = current == Tab.Edit,
-                dark = dark,
-                labelColor = labelColor,
-                onClick = { onSelect(Tab.Edit) },
-                modifier = Modifier.weight(1f),
-            )
-            TabItemSlot(
-                label = "Me",
-                selRes = R.drawable.oi_tab_me_sel,
-                normRes = R.drawable.oi_tab_me_norm,
-                darkSelRes = R.drawable.oi_tab_me_norm,
-                darkNormRes = R.drawable.oi_tab_me_norm,
-                selected = current == Tab.Me,
-                dark = dark,
-                labelColor = labelColor,
-                onClick = { onSelect(Tab.Me) },
-                modifier = Modifier.weight(1f),
+    val bg = if (dark) Color.Black else Color.White
+    val shutter: @Composable () -> Unit = {
+        PressBox(Modifier.size(50.dp), onClick = onCenterShutter, scaleDown = 0.92f) {
+            Image(
+                painter = painterResource(if (connected) R.drawable.oi_main_shutter_conn else R.drawable.oi_main_shutter_unconn),
+                contentDescription = tr("Capture"), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
             )
         }
-
-        // main_capture: 46x46dp, marginTop=10dp, centered horizontally
-        PressBox(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(46.dp),
-            onClick = onCenterShutter,
-            scaleDown = 0.92f,
+    }
+    if (rail) {
+        Column(
+            Modifier.width(76.dp).fillMaxHeight().background(bg).statusBarsPadding().navigationBarsPadding()
+                .verticalScroll(rememberScrollState()).selectableGroup(),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Image(
-                painter = painterResource(id = if (connected) R.drawable.oi_main_shutter_conn else R.drawable.oi_main_shutter_unconn),
-                contentDescription = "Capture",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-            )
+            for (tab in Tab.entries) {
+                if (tab == Tab.Edit) shutter()
+                TabItemSlot(tab, tab == current, dark, Modifier.fillMaxWidth().height(54.dp)) { onSelect(tab) }
+            }
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().background(bg).navigationBarsPadding().height(66.dp)
+                .padding(horizontal = 6.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (tab in Tab.entries) {
+                if (tab == Tab.Edit) Box(Modifier.width(78.dp), contentAlignment = Alignment.Center) { shutter() }
+                TabItemSlot(tab, tab == current, dark, Modifier.weight(1f).fillMaxHeight()) { onSelect(tab) }
+            }
         }
     }
 }
 
 @Composable
-private fun TabItemSlot(
-    label: String,
-    selRes: Int,
-    normRes: Int,
-    darkSelRes: Int,
-    darkNormRes: Int,
-    selected: Boolean,
-    dark: Boolean,
-    labelColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val res = if (dark) (if (selected) darkSelRes else darkNormRes) else (if (selected) selRes else normRes)
+private fun TabItemSlot(tab: Tab, selected: Boolean, dark: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val label = tab.label
+    val labelColor = if (dark) Color.White else Color.Black
+    val res = if (dark) (if (selected) tab.darkActive else tab.darkNormal) else (if (selected) tab.active else tab.normal)
     Column(
-        modifier = modifier.height(56.dp).clickable(
+        modifier = modifier.selectable(
+            selected = selected, role = Role.Tab,
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-        ) { onClick() }.padding(top = 12.dp),
+        ) { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Image(
             painter = painterResource(id = res),
-            contentDescription = label,
+            contentDescription = null,
             modifier = Modifier.size(26.dp),
             contentScale = ContentScale.Fit,
             colorFilter = if (dark && label == "Me") {
@@ -377,10 +337,10 @@ private fun TabItemSlot(
             } else null,
         )
         Text(
-            text =tr(label),
-            color = labelColor,
+            text = tr(label),
+            color = if (!selected) LocalAppPalette.current.let { if (dark) Color(0xFFB5B5BA) else it.textSecondary } else labelColor,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             lineHeight = 14.sp,
             maxLines = 1,
         )

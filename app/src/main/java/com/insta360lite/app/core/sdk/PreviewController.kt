@@ -5,7 +5,13 @@ import android.util.Log
 import android.content.Context
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ViewConfiguration
+import android.os.SystemClock
+import android.view.View
+import java.lang.ref.WeakReference
+import kotlin.reflect.KProperty
+import com.arashivision.sdk.camera.api.CameraDevice
+import com.arashivision.sdk.camera.core.model.ConnectType
+import com.arashivision.sdk.common.callback.Callback
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import com.arashivision.sdk.camera.api.preview.CameraStreamListener
@@ -16,19 +22,11 @@ import com.arashivision.sdk.camera.core.model.capture.LockScreenState
 import com.arashivision.sdk.camera.core.model.option.SensorMode
 import com.arashivision.sdk.common.exception.InstaException
 import com.arashivision.sdk.common.exception.NativeException
-import com.arashivision.sdk.media.api.common.RenderModel
 import com.arashivision.sdk.media.api.listener.PlayerViewListener
 import com.arashivision.sdk.media.api.params.PreviewParams
 import com.arashivision.sdk.media.player.preview.InstaCapturePlayerView
 import com.arashivision.sdk.media.core.model.WindowCropInfo as MediaWindowCropInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,10 +37,26 @@ object PreviewController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var app: Application? = null
-    private var container: FrameLayout? = null
-    private var gestureBox: PanoGestureBox? = null
-    private var lifecycle: Lifecycle? = null
-    private var playerView: InstaCapturePlayerView? = null
+    // Compose owns the container, which in turn owns the gesture and player views.
+    // The SDK controller can outlive this Activity, especially across configuration changes.
+    private class ScreenRef<T : Any> {
+        private var ref = WeakReference<T>(null)
+        operator fun getValue(owner: Any, property: KProperty<*>): T? = ref.get()
+        operator fun setValue(owner: Any, property: KProperty<*>, value: T?) { ref = WeakReference(value) }
+    }
+
+    private var container by ScreenRef<FrameLayout>()
+    private var gestureBox by ScreenRef<PanoGestureBox>()
+    private var lifecycle by ScreenRef<Lifecycle>()
+    private var playerView by ScreenRef<InstaCapturePlayerView>()
+    private val resize = View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        val width = right - left
+        val height = bottom - top
+        if (view === container && width > 0 && height > 0 &&
+            (width != oldRight - oldLeft || height != oldBottom - oldTop)) {
+            runCatching { playerView?.setScreenRatio(width, height) }
+        }
+    }
     private var started = false
     private var switching = false
     @Volatile private var paramsBusy = false
@@ -50,22 +64,49 @@ object PreviewController {
     private var w = 1280
     private var h = 960
     private var fps = 30
-    private var targetMode: FunctionMode = FunctionMode.PHOTO_NORMAL
+    private var livePreview = false
+    private data class CaptureSettings(val session: Long, val mode: FunctionMode?, val lens: SensorMode?)
+    private var previousCapture: CaptureSettings? = null
+
+    internal fun rememberCaptureSettings(session: Long, mode: FunctionMode?, lens: SensorMode?) {
+        if (previousCapture?.session != session) previousCapture = CaptureSettings(session, mode, lens)
+    }
+
+    private suspend fun restoreAfterLive(dev: CameraDevice) {
+        val saved = previousCapture ?: return
+        previousCapture = null
+        if (saved.session != CameraSdk.sessionId || dev.capture.isWorking()) return
+        val cap = dev.capture
+        val current = cap.functionMode.getValue().getOrNull()
+        if (current == FunctionMode.VIDEO_LIVE || current == FunctionMode.VIDEO_CAMERA_LIVE) {
+            val modes = cap.functionMode.getSupported().getOrNull().orEmpty()
+            val target = selectMode(modes, current, saved.mode) ?: return
+            if (cap.functionMode.setValue(target).isFailure) return
+        } else if (current != saved.mode) return
+        // A failed live-mode request may already have switched a dual camera to ALL.
+        val previousLens = saved.lens ?: return
+        if (previousLens != SensorMode.UNKNOWN && previousLens in cap.lensType.getSupported().getOrNull().orEmpty() &&
+            previousLens != cap.lensType.getValue().getOrNull()) cap.lensType.setValue(previousLens)
+    }
+
     @Volatile private var isPanoramaLens = false
-    private val switchMutex = Mutex()
-    @Volatile private var switchReqSeq = 0
-    @Volatile private var userDrivenSwitch = false
     private var failRetryCount = 0
+    private var session = 0L
+    private var streamListener: CameraStreamListener? = null
+    private var lockRequested = false
+    private var frameDeadline: Job? = null
+    val isSwitching: Boolean get() = switching || paramsBusy
+    private val _failed = MutableStateFlow(false)
+    val failed: StateFlow<Boolean> = _failed
 
     private val _firstFrame = MutableStateFlow(false)
     val firstFrame: StateFlow<Boolean> = _firstFrame
 
-    val previewWidth: Int get() = w
-    val previewHeight: Int get() = h
-    val previewFps: Int get() = fps
-
     @Synchronized
-    fun attach(container: FrameLayout, lifecycle: Lifecycle, app: Application) {
+    fun attach(container: FrameLayout, lifecycle: Lifecycle, app: Application, live: Boolean = false) {
+        if ((this.container != null || started || paramsBusy) && (this.container !== container || livePreview != live)) stop()
+        if (this.container !== container) container.addOnLayoutChangeListener(resize)
+        livePreview = live
         this.app = app
         this.container = container
         this.lifecycle = lifecycle
@@ -75,7 +116,7 @@ object PreviewController {
         }
         applyAspect()
         container.post {
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            if (this.container === container && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 start(app)
             }
         }
@@ -165,7 +206,7 @@ object PreviewController {
                 cpv.javaClass.getMethod("setSyncUpdateEuler", boolType).invoke(cpv, false)
                 if (pano) {
                     val modeCls = Class.forName("com.arashivision.insta360.basemedia.model.GestureControlMode")
-                    val gravityUp = modeCls.enumConstants.first { (it as Enum<*>).name == "GravityUp" }
+                    val gravityUp = modeCls.enumConstants.orEmpty().first { (it as Enum<*>).name == "GravityUp" }
                     cpv.javaClass.getMethod("setGestureControlMode", modeCls).invoke(cpv, gravityUp)
                 }
             }
@@ -280,84 +321,82 @@ object PreviewController {
 
     @Synchronized
     fun start(app: Application) {
+        if (started || switching || paramsBusy || container == null) return
+        val dev = CameraSdk.currentDevice() ?: return
         this.app = app
-        if (started || switching) return
-        val dev = CameraSdk.currentDevice() ?: run {
-            Log.w(TAG, "start: no current device")
-            return
-        }
-        ensurePlayer() ?: return
-        _firstFrame.value = false
+        val token = ++session
         paramsBusy = true
-        val startT = System.currentTimeMillis()
+        if (!livePreview) CaptureController.setPreparingPreview(true)
+        _firstFrame.value = false
+        _failed.value = false
+        failRetryCount = 0
+        watchFrame()
         scope.launch {
             try {
-                // Proven fix: let Wi-Fi control session settle >=3.5s after connect before opening stream.
-                val curMode = runCatching { dev.capture.functionMode.getValue().getOrNull() }.getOrNull()
-                if (curMode != null && curMode != targetMode && targetMode == FunctionMode.PHOTO_NORMAL && curMode != FunctionMode.VIDEO_NORMAL) {
-                    targetMode = curMode
+                ensurePlayer() ?: return@launch
+                // Only a freshly joined Wi-Fi session needs the X-series settling interval.
+                if (CameraSdk.state.value.transport == ConnectType.WIFI) {
+                    val elapsed = SystemClock.elapsedRealtime() - CameraSdk.connectedAtMs
+                    delay((3500L - elapsed).coerceIn(0L, 3500L))
                 }
-                delay(3500L)
-                synchronized(this@PreviewController) {
-                    if (started || !paramsBusy) return@launch
-                    dev.preview.init(app)
-                    dev.preview.registerCameraStreamListener(streamListener)
-                    started = true
-                    dev.preview.startStream()
-                }
-                Log.d(TAG, "SDK startStream requested after settle, then refreshAll concurrently")
-            } catch (t: Throwable) {
-                Log.e(TAG, "startStream failed", t)
-                started = false
-                paramsBusy = false
-                return@launch
-            }
-
-            switchMutex.lock()
-            try {
-                    val cap = dev.capture
-                    val supportNewFlow = runCatching {
-                        dev.system.getSupportConfig().getOrNull()?.supportNewCaptureControlFlow() == true
-                    }.getOrDefault(false)
-                    withTimeoutOrNull(12_000L) { cap.syncAllParams() }
-
-                    val supportedLenses = runCatching {
-                        cap.lensType.getSupported().getOrNull().orEmpty().filter { it != SensorMode.UNKNOWN }
-                    }.getOrDefault(emptyList())
-                    val currentLens = runCatching { cap.lensType.getValue().getOrNull() }.getOrNull()
-                    val selLens = currentLens?.takeIf { supportedLenses.contains(it) } ?: supportedLenses.firstOrNull()
-                    if (!userDrivenSwitch) isPanoramaLens = isPanoramaSensor(selLens ?: currentLens)
-
-                    val supportedModes = runCatching {
-                        cap.functionMode.getSupported().getOrNull().orEmpty()
-                            .filter { it != FunctionMode.NONE && it != FunctionMode.VIDEO_LIVE }
-                    }.getOrDefault(emptyList())
-                    val curModeNow = runCatching { cap.functionMode.getValue().getOrNull() }.getOrNull()
-                    val selMode = if (!userDrivenSwitch && curModeNow != null && supportedModes.contains(curModeNow)) curModeNow
-                        else if (supportedModes.contains(targetMode)) targetMode else FunctionMode.PHOTO_NORMAL
-
-                    // Never overwrite user's lens/mode choice made after entering capture.
-                    if (supportNewFlow && !userDrivenSwitch) {
-                        if (selLens != null && selLens != currentLens) {
-                            runCatching { cap.lensType.setValue(selLens) }
-                                .onFailure { Log.w(TAG, "push lensType failed: ${it.message}") }
-                        }
-                        if (selMode != curModeNow) {
-                            runCatching { cap.functionMode.setValue(selMode) }
-                                .onFailure { Log.w(TAG, "push functionMode failed: ${it.message}") }
-                        }
-                        withTimeoutOrNull(12_000L) { cap.syncAllParams() }
+                ensureActive()
+                if (token != session || CameraSdk.currentDevice() !== dev) return@launch
+                if (!livePreview) withTimeoutOrNull(8000L) { runCatching { restoreAfterLive(dev) } }
+                ensureActive()
+                dev.preview.init(app)
+                val listener = Stream(token, dev)
+                streamListener = listener
+                dev.preview.registerCameraStreamListener(listener)
+                started = true
+                dev.preview.startStream()
+                val cap = dev.capture
+                withTimeoutOrNull(12_000L) { runCatching { cap.syncAllParams() } }
+                ensureActive()
+                val lens = runCatching { cap.lensType.getValue().getOrNull() }.getOrNull()
+                isPanoramaLens = isPanoramaSensor(lens)
+                if (!livePreview) {
+                    val supported = runCatching { cap.functionMode.getSupported().getOrNull() }.getOrNull().orEmpty()
+                    val current = runCatching { cap.functionMode.getValue().getOrNull() }.getOrNull()
+                    val fallback = selectMode(supported, current)
+                    if (fallback != null && fallback != current && !cap.isWorking()) {
+                        // Some firmware remains in LIVE after streaming. Only request an advertised mode.
+                        val result = cap.functionMode.setValue(fallback)
+                        if (result.isSuccess) withTimeoutOrNull(8000L) { cap.syncAllParams() }
                     }
-                    Log.d(TAG, "refreshAll done lens=$selLens mode=$selMode supportNewFlow=$supportNewFlow userDriven=$userDrivenSwitch")
-            } catch (t: Throwable) {
-                Log.w(TAG, "refreshAll error: ${t.message}")
+                }
+                ensureActive()
+                syncDimsFromDevice(dev)
+                lockRequested = true
+                runCatching { dev.system.setLockScreenState(LockScreenState.LOCK, lockCallback) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Exception) {
+                Log.w(TAG, "Could not start camera preview", t)
+                if (token == session) _failed.value = true
             } finally {
-                switchMutex.unlock()
-                runCatching { dev.system.setLockScreenState(LockScreenState.LOCK) }
-                paramsBusy = false
-                val elapsed = System.currentTimeMillis() - startT
-                Log.d(TAG, "refreshAll done (paramsBusy=false) after ${elapsed}ms")
+                if (token == session) {
+                    paramsBusy = false
+                    if (!livePreview) {
+                        CaptureController.setPreparingPreview(false)
+                        CaptureController.refreshParams(sync = false)
+                    }
+                }
             }
+        }
+    }
+
+    private fun watchFrame() {
+        frameDeadline?.cancel()
+        frameDeadline = scope.launch {
+            delay(20_000L)
+            if (!_firstFrame.value) _failed.value = true
+        }
+    }
+
+    private val lockCallback = object : Callback<Unit> {
+        override fun onSuccess(result: Unit) = Unit
+        override fun onThrowable(throwable: Throwable) {
+            Log.w(TAG, "Camera screen lock unavailable")
         }
     }
 
@@ -365,6 +404,8 @@ object PreviewController {
         val expect = ++nonce
         failRetryCount = 0
         _firstFrame.value = false
+        _failed.value = false
+        watchFrame()
         pv.post {
             if (!started || expect != nonce || playerView !== pv) return@post
             pv.destroyRender()
@@ -373,6 +414,12 @@ object PreviewController {
     }
 
     private fun prepareAndPlay(pv: InstaCapturePlayerView, expect: Long) {
+        runCatching { preparePlayer(pv, expect) }.onFailure {
+            if (started && expect == nonce && playerView === pv) _failed.value = true
+        }
+    }
+
+    private fun preparePlayer(pv: InstaCapturePlayerView, expect: Long) {
         if (!started || expect != nonce || playerView !== pv) {
             Log.w(TAG, "prepareAndPlay abort started=$started nonce=$nonce expect=$expect")
             return
@@ -386,17 +433,19 @@ object PreviewController {
             override fun onLoadingStatusChanged(isLoading: Boolean) {}
 
             override fun onLoadingFinish() {
-                if (expect != nonce || !started) return
+                if (expect != nonce || !started || playerView !== pv) return
                 val pipeline = pv.getPipeline() ?: return
                 Log.d(TAG, "onLoadingFinish pipeline=$pipeline")
-                dev.preview.setPipeline(pipeline)
-                dev.preview.requestStreamIframe()
+                runCatching {
+                    dev.preview.setPipeline(pipeline)
+                    dev.preview.requestStreamIframe()
+                }.onFailure { _failed.value = true }
             }
 
             override fun onFail(exception: InstaException) {
                 val code = (exception as? NativeException)?.nativeErrorCode
                 Log.e(TAG, "onFail nativeCode=$code msg=${exception.message}", exception)
-                if (expect != nonce || !started) return
+                if (expect != nonce || !started || playerView !== pv) return
                 if (failRetryCount < 3) {
                     failRetryCount++
                     pv.postDelayed({
@@ -405,20 +454,22 @@ object PreviewController {
                             prepareAndPlay(pv, expect)
                         }
                     }, 600L * failRetryCount)
-                }
+                } else _failed.value = true
             }
 
             override fun onFirstFrameRendered() {
-                Log.d(TAG, "onFirstFrameRendered nonce=$expect")
+                if (expect != nonce || !started || playerView !== pv) return
+                _failed.value = false
+                frameDeadline?.cancel()
                 failRetryCount = 0
                 syncGestureFlags(isPanoramaLens)
-                if (expect == nonce) _firstFrame.value = true
+                _firstFrame.value = true
             }
 
             override fun onReleaseCameraPipeline() {
                 Log.d(TAG, "onReleaseCameraPipeline nonce=$expect")
-                if (expect == nonce) {
-                    CameraSdk.currentDevice()?.preview?.setPipeline(null)
+                if (expect == nonce && playerView === pv && started) {
+                    runCatching { dev.preview.setPipeline(null) }
                 }
             }
         })
@@ -435,39 +486,42 @@ object PreviewController {
         )
         syncGestureFlags(pano)
         pv.play()
-        pv.postDelayed({ if (playerView === pv) syncGestureFlags(isPanoramaLens) }, 1500L)
+        pv.postDelayed({ if (playerView === pv && started && expect == nonce) syncGestureFlags(isPanoramaLens) }, 1500L)
     }
 
-    private val streamListener = object : CameraStreamListener {
-        override fun onOpening() {}
+    private class Stream(val token: Long, val dev: CameraDevice) : CameraStreamListener {
+        private fun current() = token == session && started && streamListener === this
+        override fun onOpening() = Unit
 
         override fun onOpened() {
-            Log.d(TAG, "stream onOpened (waiting for paramsBusy=false)")
-            val dev = CameraSdk.currentDevice() ?: return
-            dev.preview.requestStreamIframe()
-            val expect = ++nonce
-            playerView?.post {
-                scope.launch {
-                    val deadline = System.currentTimeMillis() + 20_000L
-                    while (paramsBusy && System.currentTimeMillis() < deadline) {
-                        if (!started || expect != nonce) return@launch
-                        delay(80)
-                    }
-                    if (!started || expect != nonce || playerView == null) return@launch
-                    val pv = playerView ?: return@launch
-                    Log.d(TAG, "onOpened proceed to prepare after params settled")
-                    pv.destroyRender()
-                    prepareAndPlay(pv, expect)
-                }
+            scope.launch {
+                if (!current()) return@launch
+                runCatching { dev.preview.requestStreamIframe() }
+                val expect = ++nonce
+                while (current() && paramsBusy && expect == nonce) delay(80L)
+                if (!current() || expect != nonce || switching) return@launch
+                val pv = playerView ?: return@launch
+                runCatching { pv.destroyRender() }
+                prepareAndPlay(pv, expect)
             }
         }
 
         override fun onIdle() {
-            Log.w(TAG, "stream onIdle")
+            scope.launch {
+                if (current() && !switching && _firstFrame.value) {
+                    _firstFrame.value = false
+                    _failed.value = true
+                }
+            }
         }
 
         override fun onParamsChanged(paramsUpdate: PreviewStreamParamsUpdate) {
-            Log.d(TAG, "onParamsChanged ${paramsUpdate.previewWidth}x${paramsUpdate.previewHeight} fps=${paramsUpdate.previewFps}")
+            scope.launch {
+                if (current()) applyParams(paramsUpdate)
+            }
+        }
+
+        private fun applyParams(paramsUpdate: PreviewStreamParamsUpdate) {
             val pv = playerView ?: return
             if (paramsUpdate.previewWidth > 0 && paramsUpdate.previewHeight > 0 && paramsUpdate.previewFps > 0) {
                 val resChanged = w != paramsUpdate.previewWidth || h != paramsUpdate.previewHeight
@@ -498,171 +552,113 @@ object PreviewController {
         }
     }
 
-    fun switchModeByLabel(label: String) {
-        val fm = when (label) {
-            "Video" -> FunctionMode.VIDEO_NORMAL
-            "PureVideo" -> FunctionMode.VIDEO_PURE
-            "Loop Recording" -> FunctionMode.VIDEO_LOOP_RECORDING
-            else -> FunctionMode.PHOTO_NORMAL
-        }
-        switchMode(fm)
+    internal fun switchMode(fm: FunctionMode) = switch { dev ->
+        dev.capture.functionMode.setValue(fm)
     }
 
-    fun switchMode(fm: FunctionMode) {
-        targetMode = fm
-        userDrivenSwitch = true
-        val req = ++switchReqSeq
-        Log.d(TAG, "switchMode queued $fm req=$req")
-        scope.launch {
-            val dev = CameraSdk.currentDevice() ?: return@launch
-            switchMutex.lock()
-            try {
-                if (req != switchReqSeq) {
-                    Log.d(TAG, "switchMode req=$req superseded, skip")
-                    return@launch
-                }
-                val pv = playerView ?: return@launch
-                switching = true
-                try {
-                    nonce++
-                    if (started) runCatching { dev.preview.setPipeline(null) }
-                    dev.capture.functionMode.setValue(fm)
-                    withTimeoutOrNull(10_000L) { dev.capture.syncAllParams() }
-                    syncDimsFromDevice(dev)
-                    if (started) restartPlayerRender(pv)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "switchMode failed", t)
-                } finally {
-                    switching = false
-                }
-            } finally {
-                switchMutex.unlock()
-            }
-        }
+    internal fun switchLensSensor(sensorMode: SensorMode) = switch { dev ->
+        dev.capture.lensType.setValue(sensorMode)
     }
 
     private fun isPanoramaSensor(sensorMode: SensorMode?): Boolean {
-        if (sensorMode != SensorMode.ALL) return false
-        val ct = CameraSdk.state.value.cameraType
-        return ct == CameraType.UNKNOWN || ct.isPanoramaCamera()
-    }
-
-    fun switchLens(panorama: Boolean) {
-        if (panorama) {
-            switchLensSensor(SensorMode.ALL)
-        } else {
-            val supported = CaptureController.state.value.supportedLenses.filter { it != SensorMode.UNKNOWN }
-            val target = when {
-                SensorMode.REAR in supported || supported.isEmpty() -> SensorMode.REAR
-                SensorMode.FRONT in supported -> SensorMode.FRONT
-                else -> supported.firstOrNull { it != SensorMode.ALL } ?: SensorMode.REAR
-            }
-            switchLensSensor(target)
+        val type = CameraSdk.state.value.cameraType
+        return when (sensorMode) {
+            SensorMode.ALL -> type == CameraType.UNKNOWN || type.isPanoramaCamera()
+            SensorMode.UNKNOWN, null -> type.isPanoramaCamera()
+            else -> false
         }
     }
 
-    fun switchLensSensor(sensorMode: SensorMode) {
-        val supported = CaptureController.state.value.supportedLenses.filter { it != SensorMode.UNKNOWN }
-        if (supported.isNotEmpty() && sensorMode !in supported) {
-            Log.w(TAG, "switchLensSensor ignore unsupported $sensorMode supported=$supported")
+    private fun switch(change: suspend (CameraDevice) -> Result<Unit>) {
+        val dev = CameraSdk.currentDevice()
+        val pv = playerView
+        if (dev == null || pv == null || !started || isSwitching || livePreview) {
+            CaptureController.switchFinished(false)
             return
         }
-        userDrivenSwitch = true
-        isPanoramaLens = isPanoramaSensor(sensorMode)
-        val req = ++switchReqSeq
-        Log.d(TAG, "switchLensSensor queued $sensorMode req=$req")
+        switching = true
+        val token = session
         scope.launch {
-            val dev = CameraSdk.currentDevice() ?: return@launch
-            switchMutex.lock()
+            var success = false
             try {
-                if (req != switchReqSeq) {
-                    Log.d(TAG, "switchLensSensor req=$req superseded, skip")
-                    return@launch
+                if (withTimeout(5000L) { dev.capture.isWorking() }) return@launch
+                nonce++
+                runCatching { dev.preview.setPipeline(null) }
+                withTimeout(12_000L) {
+                    change(dev).getOrThrow()
+                    dev.capture.syncAllParams()
+                    val lens = runCatching { dev.capture.lensType.getValue().getOrNull() }.getOrNull()
+                    ensureActive()
+                    isPanoramaLens = isPanoramaSensor(lens)
+                    success = true
                 }
-                val pv = playerView ?: return@launch
-                switching = true
-                try {
-                    nonce++
-                    runCatching { dev.preview.setPipeline(null) }
-                    runCatching { dev.capture.lensType.setValue(sensorMode) }
-                        .onFailure { Log.w(TAG, "set lensType failed: ${it.message}") }
-                    withTimeoutOrNull(10_000L) { dev.capture.syncAllParams() }
-                    syncDimsFromDevice(dev)
-                    if (started) restartPlayerRender(pv)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "switchLensSensor failed", t)
-                } finally {
-                    switching = false
-                }
+            } catch (_: TimeoutCancellationException) {
+                Log.w(TAG, "Camera mode switch timed out")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Log.w(TAG, "Camera mode switch rejected")
             } finally {
-                switchMutex.unlock()
+                if (token == session) {
+                    switching = false
+                    if (started && playerView === pv) {
+                        syncDimsFromDevice(dev)
+                        restartPlayerRender(pv)
+                    }
+                    CaptureController.switchFinished(success)
+                }
             }
         }
     }
 
-    /** Rebuild player render (used after capture params like resolution change). */
     fun rebuildPlayer() {
         val pv = playerView ?: return
-        if (!started) return
-        runCatching { CameraSdk.currentDevice()?.preview?.setPipeline(null) }
+        val device = CameraSdk.currentDevice() ?: return
+        if (!started || isSwitching) return
+        runCatching { device.preview.setPipeline(null) }
+        syncDimsFromDevice(device)
         restartPlayerRender(pv)
     }
 
-    /** Full stream restart for settings that renegotiate camera encoding. */
     fun restartStream() {
-        val app = this.app ?: return
-        val dev = CameraSdk.currentDevice() ?: return
-        if (switching) return
-        switching = true
-        Log.d(TAG, "restartStream")
-        scope.launch {
-            try {
-                nonce++
-                started = false
-                runCatching { dev.preview.setPipeline(null) }
-                runCatching { dev.preview.unregisterCameraStreamListener(streamListener) }
-                runCatching { dev.preview.stopStream() }
-                withTimeoutOrNull(10_000L) { dev.capture.syncAllParams() }
-                paramsBusy = false
-                dev.preview.init(app)
-                dev.preview.registerCameraStreamListener(streamListener)
-                started = true
-                dev.preview.startStream()
-            } catch (t: Throwable) {
-                Log.e(TAG, "restartStream failed", t)
-            } finally {
-                switching = false
-            }
-        }
+        val application = app ?: return
+        stop(releaseView = false)
+        start(application)
     }
 
-    fun stop(container: FrameLayout? = null) {
-        synchronized(this) {
-            if (container != null && this.container != null && container !== this.container) {
-                Log.d(TAG, "stop ignored for stale container")
-                return
+    @Synchronized
+    fun stop(container: FrameLayout? = null, releaseView: Boolean = true) {
+        if (container != null && container !== this.container) return
+        session++
+        nonce++
+        scope.coroutineContext.cancelChildren()
+        switching = false
+        paramsBusy = false
+        val dev = CameraSdk.currentDevice()
+        if (dev != null) {
+            streamListener?.let { listener ->
+                runCatching { dev.preview.unregisterCameraStreamListener(listener) }
+                runCatching { dev.preview.setPipeline(null) }
+                runCatching { dev.preview.stopStream() }
             }
-            Log.d(TAG, "stop preview started=$started")
-            nonce++
-            switching = false
-            paramsBusy = false
-            val dev = CameraSdk.currentDevice()
-            if (dev != null) {
-                if (started) {
-                    runCatching { dev.preview.unregisterCameraStreamListener(streamListener) }
-                    runCatching { dev.preview.setPipeline(null) }
-                    runCatching { dev.preview.stopStream() }
-                } else {
-                    runCatching { dev.preview.setPipeline(null) }
-                }
-            }
-            started = false
-            userDrivenSwitch = false
-            _firstFrame.value = false
-            destroyPlayer()
+            if (lockRequested) runCatching { dev.system.setLockScreenState(LockScreenState.IDLE, lockCallback) }
         }
-        if (CameraSdk.currentDevice() != null && !CameraSdk.state.value.connected) {
-            // only unlock if explicitly leaving capture and camera not starting live
+        streamListener = null
+        lockRequested = false
+        started = false
+        _firstFrame.value = false
+        _failed.value = false
+        isPanoramaLens = false
+        destroyPlayer()
+        if (releaseView) {
+            this.container?.removeOnLayoutChangeListener(resize)
+            this.container = null
+            lifecycle = null
+            app = null
+            livePreview = false
+            w = 1280
+            h = 960
+            fps = 30
         }
     }
 

@@ -2,297 +2,211 @@ package com.insta360lite.app.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.insta360lite.app.R
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.insta360lite.app.core.sdk.CameraSdk
+import com.insta360lite.app.core.sdk.connectionPermissions
 import com.insta360lite.app.core.i18n.tr
 
-/**
- * 1:1 clean-room replica of official v2.39.0 "Device found" bottom sheet
- * (observed on X5 at 1220x2712 @ 480dpi).
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceFoundSheet(onDismiss: () -> Unit, onConnectedOpenCapture: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val st by CameraSdk.state.collectAsState()
-    val busy = st.connecting || st.scanning
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val required = remember { connectionPermissions(Build.VERSION.SDK_INT) }
+    fun granted() = required.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+    var allowed by remember { mutableStateOf(granted()) }
+    var denied by remember { mutableStateOf(false) }
+    var usb by remember { mutableStateOf(CameraSdk.hasUsbCamera(ctx)) }
+    var help by remember { mutableStateOf(false) }
+    var returning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (!st.connected) {
-            if (CameraSdk.onCameraHotspot(ctx)) CameraSdk.connectWifi(ctx)
-            else CameraSdk.startScan(ctx)
-        }
+    fun search() {
+        if (CameraSdk.state.value.connected || CameraSdk.state.value.connecting) return
+        if (CameraSdk.onCameraHotspot(ctx)) CameraSdk.connectWifi(ctx)
+        else if (allowed) CameraSdk.startScan(ctx)
     }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = granted()
+        denied = !allowed
+        if (allowed) search()
+    }
+    LaunchedEffect(Unit) { search() }
     LaunchedEffect(st.connected) {
         if (st.connected) {
             onDismiss()
             onConnectedOpenCapture?.invoke()
         }
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) CameraSdk.recheckRadioIssue(ctx)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    BackHandler(onBack = onDismiss)
-    val noIndication = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
-    Box(
-        Modifier.fillMaxSize().background(Color(0x80000000)).clickable(
-            interactionSource = noIndication,
-            indication = null,
-        ) { onDismiss() },
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                allowed = granted()
+                usb = CameraSdk.hasUsbCamera(ctx)
+                CameraSdk.recheckRadioIssue(ctx)
+                if (returning) {
+                    returning = false
+                    if (CameraSdk.state.value.radioIssue.isBlank()) search()
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (!CameraSdk.state.value.connected) CameraSdk.cancelConnection()
+        }
+    }
+    fun openSettings(action: String) {
+        returning = true
+        val intent = Intent(action).apply {
+            if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) data = Uri.fromParts("package", ctx.packageName, null)
+        }
+        runCatching { ctx.startActivity(intent) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = KPanel,
+        contentColor = KText,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = KDim.copy(alpha = 0.45f)) },
     ) {
         Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color.White)
-                .clickable(interactionSource = noIndication, indication = null) {}
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 18.dp),
         ) {
-            // Top bar: ? circle | Device found | X
-            Box(Modifier.fillMaxWidth().height(56.dp)) {
-                Box(
-                    Modifier.align(Alignment.CenterStart).padding(start = 18.dp).size(24.dp)
-                        .border(1.5.dp, Color(0xFF222222), CircleShape).clickable { onDismiss() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(tr("?"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF222222))
-                }
-                Text(tr("Device found"),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF000000),
-                    modifier = Modifier.align(Alignment.Center),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Connect Camera"), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = KText, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, tr("Close"), tint = KDim) }
+            }
+            Text(tr("Turn on your camera and keep it nearby."), color = KDim, fontSize = 14.sp)
+            Spacer(Modifier.height(14.dp))
+            if (st.scanning || st.connecting) {
+                LinearProgressIndicator(color = KAccent, trackColor = KPanelHigh, modifier = Modifier.fillMaxWidth())
+            }
+            if (st.message.isNotBlank()) {
+                Text(tr(st.message), color = if (st.connecting || st.scanning) KAction else KText, fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 12.dp))
+            }
+            if (!allowed && !st.connecting) {
+                Text(
+                    tr(if (Build.VERSION.SDK_INT < 33) "Bluetooth scanning and camera Wi-Fi require location permission on this Android version."
+                        else "Allow nearby devices to find cameras and join their Wi-Fi."),
+                    color = KDim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp),
                 )
-                Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(32.dp)
-                        .clickable { onDismiss() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color(0xFF9A9A9A), modifier = Modifier.size(22.dp))
+                KButton("Grant Permissions", Modifier.fillMaxWidth(), primary = true) {
+                    permissions.launch(required.toTypedArray())
                 }
-            }
-
-            // Light grey product card
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                    .clip(RoundedCornerShape(8.dp)).background(Color(0xFFFAFAFA))
-                    .padding(vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val title = st.devices.firstOrNull()?.let { CameraImages.modelHintFromRaw(it).ifEmpty { cleanDeviceLabel(it) } }
-                    ?: (if (st.shortName.isNotEmpty()) st.shortName else "Insta360 Camera")
-                val imgRes = if (st.connected) {
-                    CameraImages.forModel(st.cameraType, st.model.ifEmpty { st.shortName })
-                } else {
-                    CameraImages.forDeviceLabel(st.devices.firstOrNull() ?: st.shortName)
-                }
-                Image(
-                    painter = painterResource(id = imgRes),
-                    contentDescription = title,
-                    modifier = Modifier.height(124.dp).padding(horizontal = 8.dp),
-                    contentScale = ContentScale.Fit,
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(tr(title), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F0F0D))
-                Spacer(Modifier.height(8.dp))
-                Text(tr("Ensure the device is turned on"), fontSize = 13.sp, color = Color(0xFF8A8A8A))
-
-                Spacer(Modifier.height(18.dp))
-                PressBox(
-                    modifier = Modifier.width(128.dp).height(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (busy) OColors.YellowSoft else OColors.Yellow),
-                    onClick = {
-                        if (st.connecting || st.scanning) return@PressBox
-                        if (st.devices.isNotEmpty()) CameraSdk.connectScanned(0)
-                        else if (CameraSdk.onCameraHotspot(ctx)) CameraSdk.connectWifi(ctx)
-                        else CameraSdk.startScan(ctx)
-                    },
-                    scaleDown = 0.95f,
-                ) {
-                    Text(
-                        text =tr(when {
-                            st.connecting -> "Connecting..."
-                            st.scanning -> "Searching."
-                            st.devices.isNotEmpty() || CameraSdk.onCameraHotspot(ctx) -> "Connect"
-                            else -> "Retry"
-                        }),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (busy) Color(0xFF9A8B4F) else Color(0xFF0F0F0D),
-                    )
-                }
-            }
-
-            // Discovered devices label + yellow progress arc
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(tr("Discovered devices"), fontSize = 14.sp, color = Color(0xFF666666))
-                if (busy) {
-                    Spacer(Modifier.width(8.dp))
-                    CircularProgressIndicator(
-                        color = OColors.Yellow,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            if (st.devices.isNotEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                ) {
-                    st.devices.forEachIndexed { idx, label ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                                .clip(RoundedCornerShape(10.dp)).background(OColors.CardGrey)
-                                .clickable(enabled = !st.connecting) { CameraSdk.connectScanned(idx) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(tr(cleanDeviceLabel(label)), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OColors.TextMain)
-                                Text(tr("Tap to connect"), fontSize = 12.sp, color = Color(0xFF8A8A8A))
-                            }
-                            Text(tr(if (st.connecting) "Connecting" else "Connect"),
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB89600),
-                            )
-                        }
+                if (denied) {
+                    TextButton(onClick = { openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }) {
+                        Text(tr("Check device permissions in Settings"), color = KAction)
                     }
                 }
-            } else if (st.message.isNotBlank()) {
-                Text(tr(st.message),
-                    fontSize = 12.sp,
-                    color = Color(0xFF999999),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+            } else if (!st.connecting) {
+                st.devices.forEachIndexed { index, label ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                            .background(KPanelHigh).clickable { CameraSdk.connectScanned(index) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painterResource(CameraImages.forDeviceLabel(label)), contentDescription = null,
+                            modifier = Modifier.size(60.dp), contentScale = ContentScale.Fit,
+                        )
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            val name = CameraImages.modelHintFromRaw(label).ifBlank { "Insta360 Camera" }
+                            Text(name, fontSize = 16.sp, color = KText, fontWeight = FontWeight.SemiBold)
+                            Text(label, fontSize = 12.sp, color = KDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(tr("Connect"), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.background(KAccent, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 9.dp))
+                    }
+                }
+                if (!st.scanning) {
+                    KButton("Scan again", Modifier.fillMaxWidth().padding(top = 6.dp), primary = st.devices.isEmpty()) {
+                        CameraSdk.startScan(ctx)
+                    }
+                }
+            }
+            if (st.connecting) {
+                KButton("Cancel", Modifier.fillMaxWidth(), onClick = onDismiss)
+            } else {
+                KSectionTitle("Other ways to connect")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KButton("Already on Wi-Fi", Modifier.weight(1f)) { CameraSdk.connectWifi(ctx, manual = true) }
+                    if (usb || ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
+                        KButton("USB", Modifier.weight(0.65f), primary = usb) { CameraSdk.connectUsb(ctx) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { help = !help }) { Text(tr("Connection help"), color = KAction) }
+                    TextButton(onClick = { openSettings(Settings.ACTION_WIFI_SETTINGS) }) {
+                        Text(tr("Wi-Fi settings"), color = KAction)
+                    }
+                }
+                if (help) Text(
+                    tr("Enable camera Wi-Fi, then select its hotspot in system Wi-Fi settings. For USB, use a data cable and the camera’s Android mode if available."),
+                    color = KDim, fontSize = 13.sp, lineHeight = 20.sp,
                 )
             }
         }
     }
-
     if (st.radioIssue.isNotEmpty()) {
-        val showBtBtn = st.radioIssue == "bt" || st.radioIssue == "both"
-        val showWifiBtn = st.radioIssue == "wifi" || st.radioIssue == "both"
         AlertDialog(
-            onDismissRequest = { CameraSdk.clearRadioIssue() },
+            onDismissRequest = CameraSdk::clearRadioIssue,
             containerColor = KPanel,
-            title = {
-                Text(
-                    tr(when (st.radioIssue) {
-                        "bt" -> "Bluetooth is off"
-                        "wifi" -> "Wi-Fi is off"
-                        else -> "Wi-Fi and Bluetooth are off"
-                    }),
-                    color = KText,
-                )
-            },
-            text = {
-                Text(
-                    tr(when (st.radioIssue) {
-                        "bt" -> "Enable Bluetooth to find and connect to the camera."
-                        "wifi" -> "Enable Wi-Fi to connect to the camera's hotspot."
-                        else -> "Enable Bluetooth and Wi-Fi to find and connect to the camera."
-                    }),
-                    color = KDim,
-                    fontSize = 14.sp,
-                )
-            },
+            title = { Text(tr(st.message), color = KText) },
+            text = { Text(tr(when (st.radioIssue) {
+                "location" -> "Enable location services for Bluetooth discovery and Wi-Fi pairing on this Android version. You can also join the camera hotspot manually."
+                "bt" -> "Enable Bluetooth to find and connect to the camera."
+                "wifi" -> "Enable Wi-Fi to connect to the camera's hotspot."
+                else -> "Enable Bluetooth and Wi-Fi to find and connect to the camera."
+            }), color = KDim) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    if (showWifiBtn) {
-                        TextButton(onClick = { openWifiSettings(ctx) }) {
-                            Text(tr("Turn on Wi-Fi"), color = Color(0xFFB89600))
-                        }
+                    if (st.radioIssue == "location") TextButton(onClick = { openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) }) {
+                        Text(tr("Location settings"), color = KAction)
                     }
-                    if (showBtBtn) {
-                        TextButton(onClick = { openBluetoothSettings(ctx) }) {
-                            Text(tr("Turn on Bluetooth"), color = Color(0xFFB89600))
-                        }
+                    if (st.radioIssue == "wifi" || st.radioIssue == "both") TextButton(onClick = { openSettings(Settings.ACTION_WIFI_SETTINGS) }) {
+                        Text(tr("Turn on Wi-Fi"), color = KAction)
+                    }
+                    if (st.radioIssue == "bt" || st.radioIssue == "both") TextButton(onClick = { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }) {
+                        Text(tr("Turn on Bluetooth"), color = KAction)
                     }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { CameraSdk.clearRadioIssue() }) {
-                    Text(tr("Cancel"), color = KDim)
-                }
-            },
+            dismissButton = { TextButton(onClick = CameraSdk::clearRadioIssue) { Text(tr("Cancel"), color = KDim) } },
         )
-    }
-}
-
-private fun openWifiSettings(ctx: Context) {
-    runCatching { ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-}
-
-private fun openBluetoothSettings(ctx: Context) {
-    runCatching { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-}
-
-private fun cleanDeviceLabel(raw: String): String {
-    val beforeParen = raw.substringBefore('(').trim()
-    return beforeParen.ifBlank { raw }.let { s ->
-        if (s.length > 24) s.take(24) else s
     }
 }

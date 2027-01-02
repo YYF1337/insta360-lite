@@ -3,8 +3,10 @@ package com.insta360lite.app.core.sdk
 import android.app.Application
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.hardware.usb.UsbManager
+import android.location.LocationManager
+import android.os.Build
 import android.net.ConnectivityManager
-import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -14,7 +16,9 @@ import android.net.wifi.WifiNetworkSpecifier
 import com.arashivision.inskmp.insble.data.BleDeviceCore
 import com.arashivision.sdk.camera.InstaCameraSDK
 import com.arashivision.sdk.camera.api.CameraDevice
+import com.arashivision.sdk.camera.api.param.listener.BatteryListener
 import com.arashivision.sdk.camera.api.param.listener.DisconnectListener
+import com.arashivision.sdk.camera.api.param.listener.StorageStateListener
 import com.arashivision.sdk.camera.core.callback.BleScanCallback
 import com.arashivision.sdk.camera.core.model.CameraType
 import com.arashivision.sdk.camera.core.model.ConnectType
@@ -22,16 +26,17 @@ import com.arashivision.sdk.camera.core.model.option.BatteryData
 import com.arashivision.sdk.camera.core.model.option.StorageData
 import com.arashivision.sdk.camera.core.model.option.WiFiData
 import com.arashivision.sdk.media.InstaMediaSDK
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import com.insta360lite.app.core.data.SettingsPrefs
+import com.insta360lite.app.core.edit.VideoEditEngine
+import com.insta360lite.app.core.location.GpsTracker
+import com.insta360lite.app.core.media.AppHolderCtx
+import com.insta360lite.app.core.media.MediaLibrary
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 data class DeviceStatus(
@@ -42,419 +47,546 @@ data class DeviceStatus(
     val model: String = "",
     val shortName: String = "",
     val cameraType: CameraType = CameraType.UNKNOWN,
+    val transport: ConnectType? = null,
     val serialNumber: String = "",
     val activated: String = "—",
     val firmware: String = "",
-    val battery: Int = 0,
+    val battery: Int = -1,
     val charging: Boolean = false,
+    val lowBattery: Boolean = false,
     val storageFreeGb: Double = 0.0,
     val storageTotalGb: Double = 0.0,
     val message: String = "",
     val wifiSsid: String = "",
     val wifiPwd: String = "",
     val wifiChannel: Int = 0,
-    /** Empty when fine; otherwise "bt", "wifi", or "both" indicating which radios are switched off. */
     val radioIssue: String = "",
-)
+) {
+    val batteryText: String get() = when {
+        !connected -> "—"
+        charging && battery <= 0 -> "External power"
+        battery < 0 -> "—"
+        charging -> "$battery% ⚡"
+        else -> "$battery%"
+    }
+}
 
-/**
- * Wrapper over official Insta360 SDK:
- *  - BLE scan -> BLE connect -> fetch camera Wi-Fi credentials -> join hotspot via WifiNetworkSpecifier
- *  - bind process to that network -> release BLE -> open Wi-Fi control channel (ConnectType.WIFI)
- */
+private fun DeviceStatus.withBattery(data: BatteryData?): DeviceStatus {
+    if (data == null) return this
+    return copy(
+        battery = data.level.takeIf { it in 0..100 && (it > 0 || data.type != BatteryData.Type.NONE) } ?: -1,
+        charging = data.isCharging,
+        lowBattery = data.level in 1..15 && !data.isCharging,
+    )
+}
+
+private fun DeviceStatus.withStorage(storage: List<StorageData>, main: StorageData.FileLocation?): DeviceStatus {
+    val target = storage.firstOrNull { it.fileLocation == main } ?: storage.firstOrNull {
+        it.fileLocation == StorageData.FileLocation.SD || it.fileLocation == StorageData.FileLocation.CAMERA
+    } ?: storage.firstOrNull()
+    return copy(
+        storageFreeGb = (target?.free ?: 0L).coerceAtLeast(0L) / 1073741824.0,
+        storageTotalGb = (target?.total ?: 0L).coerceAtLeast(0L) / 1073741824.0,
+    )
+}
+
+/** Keep status events that arrived while a relatively slow Wi-Fi query was outstanding. */
+internal fun DeviceStatus.mergeRefresh(before: DeviceStatus, info: DeviceStatus): DeviceStatus {
+    val batteryChanged = battery != before.battery || charging != before.charging || lowBattery != before.lowBattery
+    val storageChanged = storageFreeGb != before.storageFreeGb || storageTotalGb != before.storageTotalGb
+    return info.copy(
+        battery = if (batteryChanged) battery else info.battery,
+        charging = if (batteryChanged) charging else info.charging,
+        lowBattery = if (batteryChanged) lowBattery else info.lowBattery,
+        storageFreeGb = if (storageChanged) storageFreeGb else info.storageFreeGb,
+        storageTotalGb = if (storageChanged) storageTotalGb else info.storageTotalGb,
+    )
+}
+
 object CameraSdk {
-    private var inited = false
-    private var appCtx: Application? = null
+    private var app: Application? = null
     private val _state = MutableStateFlow(DeviceStatus())
     val state: StateFlow<DeviceStatus> = _state.asStateFlow()
     private var device: CameraDevice? = null
-    private var scanDevice: CameraDevice? = null
+    private var scanner: CameraDevice? = null
+    private var scanFinished = CompletableDeferred(Unit)
+    private var scanDeadline: Job? = null
+    private var attempt: Job? = null
+    private var refreshJob: Job? = null
     private val foundBle = mutableListOf<BleDeviceCore>()
     private var systemWifiCallback: ConnectivityManager.NetworkCallback? = null
-    private var currentNetwork: Network? = null
+    private val wifiRoute = CameraWifiRoute { cm.bindProcessToNetwork(it) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var disconnectListener: DisconnectListener? = null
     private val connectedHooks = mutableListOf<() -> Unit>()
+    private var listeners: SessionListeners? = null
+    internal var sessionId = 0L
+        private set
+    internal var connectedAtMs = 0L
+        private set
+    internal var connectedBleAddress: String? = null
+        private set
+    private val cm get() = checkNotNull(app).getSystemService(ConnectivityManager::class.java)
 
-    fun init(app: Application) {
-        if (inited) return
-        appCtx = app
-        InstaCameraSDK.init(app) {
-            cacheDir = app.externalCacheDir?.absolutePath
+    fun init(application: Application) {
+        if (app != null) return
+        app = application
+        SettingsPrefs.init(application)
+        VideoEditEngine.init(application)
+        GpsTracker.init(application)
+        AppHolderCtx.init(application)
+        InstaCameraSDK.init(application) { cacheDir = (application.externalCacheDir ?: application.cacheDir).absolutePath }
+        InstaMediaSDK.init(application)
+        MediaLibrary.init(application)
+    }
+
+    fun addConnectedHook(hook: () -> Unit) { connectedHooks.add(hook) }
+    fun currentDevice(): CameraDevice? = device
+    fun appContext(): Application? = app
+
+    // A camera's local-only hotspot is not an Internet uplink. Keep control sockets on Wi-Fi
+    // and pass the system default network (which may be a VPN) to the live SDK when available.
+    internal fun liveNetworkHandle(): Long? = runCatching {
+        val network = cm.activeNetwork ?: return@runCatching null
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching null
+        network.networkHandle.takeIf {
+            network != wifiRoute.network && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }
-        InstaMediaSDK.init(app)
-        com.insta360lite.app.core.media.AppHolderCtx.init(app)
-        com.insta360lite.app.core.data.SettingsPrefs.init(app)
-        com.insta360lite.app.core.location.GpsTracker.init(app)
-        com.insta360lite.app.core.media.MediaLibrary.init(app)
-        inited = true
+    }.getOrNull()
+
+    // SDK objects may be reused after reconnect. A listener belongs to exactly one session.
+    private class SessionListeners(val camera: CameraDevice) : DisconnectListener, BatteryListener, StorageStateListener {
+        fun register() {
+            runCatching { camera.registerDisconnectListener(this) }
+            runCatching { camera.system.registerBatteryListener(this) }
+            runCatching { camera.system.registerStorageStatusListener(this) }
+        }
+
+        fun unregister() {
+            runCatching { camera.unregisterDisconnectListener(this) }
+            runCatching { camera.system.unregisterBatteryListener(this) }
+            runCatching { camera.system.unregisterStorageStatusListener(this) }
+        }
+
+        override fun onDisconnect(throwable: Throwable?) {
+            scope.launch { if (listeners === this@SessionListeners) disconnect() }
+        }
+
+        override fun onBatteryLevelChange(batteryData: BatteryData) {
+            scope.launch { if (listeners === this@SessionListeners) _state.update { it.withBattery(batteryData) } }
+        }
+
+        override fun onLowBatteryWarning() {
+            scope.launch { if (listeners === this@SessionListeners) _state.update { it.copy(lowBattery = true) } }
+        }
+
+        override fun onStorageStateListChanged(storageDataList: List<StorageData>) {
+            scope.launch {
+                if (listeners !== this@SessionListeners) return@launch
+                val main = runCatching { camera.system.getMainStorage().getOrNull() }.getOrNull()
+                if (listeners === this@SessionListeners) _state.update { it.withStorage(storageDataList, main) }
+            }
+        }
     }
 
-    fun addConnectedHook(hook: () -> Unit) {
-        connectedHooks.add(hook)
-    }
-
-    private fun onConnectedEstablished(cam: CameraDevice) {
+    private fun connected(cam: CameraDevice, transport: ConnectType) {
         device = cam
-        registerSystemCallbacks(cam)
-        CameraSessionService.start(appCtx ?: return)
+        connectedAtMs = android.os.SystemClock.elapsedRealtime()
+        val type = runCatching { cam.system.getCameraType().getOrNull() }.getOrNull() ?: CameraType.UNKNOWN
+        val model = CameraIdentity.displayName(type, _state.value.shortName)
+        _state.update { it.copy(
+            connected = true, connecting = false, scanning = false, radioIssue = "", devices = emptyList(),
+            transport = transport, cameraType = type, model = model, shortName = model.removePrefix("Insta360 "),
+            message = "Connected: $model",
+        ) }
+        val session = SessionListeners(cam)
+        listeners = session
+        session.register()
+        if (listeners !== session) return
+        CameraSessionService.start(checkNotNull(app))
         refresh()
         connectedHooks.forEach { runCatching { it() } }
     }
 
-    private fun registerSystemCallbacks(cam: CameraDevice) {
-        disconnectListener?.let { runCatching { device?.unregisterDisconnectListener(it) } }
-        val dl = object : DisconnectListener {
-            override fun onDisconnect(throwable: Throwable?) {
-                android.util.Log.w("Insta360LiteSdk", "camera disconnected: ${throwable?.message}")
-                scope.launch { handleLostConnection() }
-            }
-        }
-        disconnectListener = dl
-        runCatching { cam.registerDisconnectListener(dl) }
+    private fun unbind() {
+        wifiRoute.release()
+        systemWifiCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        systemWifiCallback = null
     }
 
-    private suspend fun handleLostConnection() {
-        PreviewController.stop()
-        val old = device
-        device = null
-        runCatching { old?.release() }
-        val ctx = appCtx
-        if (ctx != null) {
-            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            runCatching { cm.bindProcessToNetwork(null) }
-            CameraSessionService.stop(ctx)
+    private fun releaseSession() {
+        ++sessionId
+        attempt?.cancel()
+        attempt = null
+        refreshJob?.cancel()
+        stopScan()
+        listeners?.let { listeners = null; it.unregister() }
+        if (device != null) {
+            CaptureController.detach()
+            PreviewController.stop()
+            val old = device
+            device = null
+            runCatching { old?.release() }
         }
-        _state.value = DeviceStatus(message = "Camera disconnected")
+        connectedBleAddress = null
+        unbind()
+        app?.let(CameraSessionService::stop)
     }
 
     fun disconnect() {
-        scope.launch { handleLostConnection() }
+        releaseSession()
+        foundBle.clear()
+        _state.value = DeviceStatus(message = "Camera disconnected")
     }
 
-    private fun wlan0NetworkHandle(ctx: Context): Long {
-        return try {
-            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.allNetworks.firstOrNull { n ->
-                val caps = cm.getNetworkCapabilities(n) ?: return@firstOrNull false
-                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@firstOrNull false
-                val lp: LinkProperties = cm.getLinkProperties(n) ?: return@firstOrNull false
-                lp.interfaceName == "wlan0"
-            }?.networkHandle ?: -1L
-        } catch (t: Throwable) {
-            -1L
-        }
+    fun cancelConnection() {
+        if (_state.value.connected) return
+        stopScan()
+        if (_state.value.connecting) releaseSession()
+        foundBle.clear()
+        _state.value = DeviceStatus()
     }
 
-    /** True when phone Wi-Fi is currently associated with an Insta360 camera AP (e.g. "X5 77YJ8M.OSC"). */
-    fun onCameraHotspot(ctx: Context): Boolean {
-        return try {
-            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.allNetworks.any { n ->
-                val caps = cm.getNetworkCapabilities(n) ?: return@any false
-                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@any false
-                val lp = cm.getLinkProperties(n)
-                if (lp?.interfaceName != null && lp.interfaceName != "wlan0") return@any false
-                val ssid = ((caps.transportInfo as? WifiInfo)?.ssid ?: "").trim('"').trim()
-                isCameraSsid(ssid)
+    @Suppress("DEPRECATION") // A camera access point is often a non-default, local-only network.
+    private fun wifiNetwork(ctx: Context, allowManual: Boolean, expected: String? = null): Network? = runCatching {
+        val manager = ctx.getSystemService(ConnectivityManager::class.java)
+        val networks = manager.allNetworks.mapNotNull { network ->
+            val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                return@mapNotNull null
             }
-        } catch (t: Throwable) {
-            false
+            val ssid = (caps.transportInfo as? WifiInfo)?.ssid.orEmpty().trim('"')
+            val cameraAddress = manager.getLinkProperties(network)?.routes?.any { it.gateway?.hostAddress == "192.168.42.1" } == true
+            Triple(network, ssid, cameraAddress)
         }
-    }
+        if (!expected.isNullOrBlank()) return@runCatching networks.firstOrNull { it.second == expected }?.first
+        val matches = networks.filter { it.third || CameraIdentity.isCameraHotspot(it.second) }
+        matches.singleOrNull()?.first ?: networks.singleOrNull()?.first?.takeIf { allowManual }
+    }.getOrNull()
 
-    private fun isCameraSsid(ssid: String): Boolean {
-        if (ssid.isEmpty() || ssid == "<unknown ssid>") return false
-        val up = ssid.uppercase()
-        val nonCam = listOf("INSTA360 FLOW", "FLOW ", "LUNA", "INSTA360 MIC", "MIC ", "TRC", "RX", "INSTA360 LINK")
-        if (nonCam.any { up.startsWith(it) }) return false
-        if (up.endsWith(".OSC") || up.endsWith(".ONE")) return true
-        val prefixes = listOf("INSTA360 X", "INSTA360 ONE", "INSTA360 GO", "INSTA360 ACE", "X3 ", "X4 ", "X5 ", "X6 ", "ONE ", "GO ", "GO2", "GO3", "ACE", "SPHERE")
-        return prefixes.any { up.startsWith(it) }
-    }
+    fun onCameraHotspot(ctx: Context) = wifiNetwork(ctx, false) != null
 
-    private fun isBluetoothEnabled(ctx: Context): Boolean {
-        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return true
-        val adapter = bm.adapter ?: return true
-        return runCatching { adapter.isEnabled }.getOrDefault(true)
-    }
+    fun hasUsbCamera(ctx: Context): Boolean = runCatching {
+        ctx.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
+            .any { it.vendorId == 0x4255 || it.vendorId == 0x2e1a }
+    }.getOrDefault(false)
 
-    private fun isWifiEnabled(ctx: Context): Boolean {
-        val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return true
-        return runCatching { wm.isWifiEnabled }.getOrDefault(true)
-    }
+    private fun isBluetoothEnabled(ctx: Context) = runCatching {
+        ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+    }.getOrDefault(false)
 
-    private fun radioIssueMessage(issue: String): String = when (issue) {
-        "bt" -> "Bluetooth is off. Turn on Bluetooth to find and connect to the camera."
-        "wifi" -> "Wi-Fi is off. Turn on Wi-Fi to connect to the camera hotspot."
-        "both" -> "Wi-Fi and Bluetooth are off. Turn both on to connect to the camera."
-        else -> ""
-    }
+    private fun isWifiEnabled(ctx: Context) = runCatching {
+        ctx.applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+    }.getOrDefault(false)
 
-    /** Returns non-empty issue key when required radios are off and blocks the connect/scan action. */
-    private fun checkRadios(ctx: Context, needBt: Boolean, needWifi: Boolean): String {
+    private fun locationDisabled(ctx: Context) = runCatching {
+        ctx.getSystemService(LocationManager::class.java)?.isLocationEnabled == false
+    }.getOrDefault(false)
+
+    private fun radiosReady(ctx: Context, needBt: Boolean): Boolean {
         val btOff = needBt && !isBluetoothEnabled(ctx)
-        val wifiOff = needWifi && !isWifiEnabled(ctx)
+        val wifiOff = !isWifiEnabled(ctx)
         val issue = when {
             btOff && wifiOff -> "both"
             btOff -> "bt"
             wifiOff -> "wifi"
+            needsLocationServices(Build.VERSION.SDK_INT, needBt) && locationDisabled(ctx) -> "location"
             else -> ""
         }
-        if (issue.isNotEmpty()) {
-            _state.value = _state.value.copy(
-                connecting = false,
-                scanning = false,
-                radioIssue = issue,
-                message = radioIssueMessage(issue),
-            )
+        val message = when (issue) {
+            "bt" -> "Bluetooth is off"
+            "wifi" -> "Wi-Fi is off"
+            "both" -> "Wi-Fi and Bluetooth are off"
+            "location" -> "Location services are off"
+            else -> ""
         }
-        return issue
+        _state.update { it.copy(radioIssue = issue, message = message) }
+        return issue.isEmpty()
     }
 
-    /** Re-check after returning from system settings; clears the prompt once the missing radios are on. */
     fun recheckRadioIssue(ctx: Context) {
         val issue = _state.value.radioIssue
-        if (issue.isEmpty()) return
-        val btOk = if (issue == "bt" || issue == "both") isBluetoothEnabled(ctx) else true
-        val wifiOk = if (issue == "wifi" || issue == "both") isWifiEnabled(ctx) else true
-        if (btOk && wifiOk) {
-            _state.value = _state.value.copy(radioIssue = "", message = "")
-        }
+        if (issue.isNotEmpty()) radiosReady(ctx, issue != "wifi")
     }
 
-    fun clearRadioIssue() {
-        if (_state.value.radioIssue.isNotEmpty()) {
-            _state.value = _state.value.copy(radioIssue = "")
-        }
-    }
+    fun clearRadioIssue() { _state.update { it.copy(radioIssue = "") } }
 
-    /** Connect when the phone is already joined to the camera hotspot. */
-    fun connectWifi(ctx: Context) {
-        val cur = _state.value
-        if (cur.connecting || cur.connected) return
-        if (checkRadios(ctx, needBt = false, needWifi = true).isNotEmpty()) return
-        _state.value = cur.copy(connecting = true, radioIssue = "", message = "Connecting via Wi-Fi…")
-        val handle = wlan0NetworkHandle(ctx)
-        if (handle == -1L) {
-            _state.value = _state.value.copy(connecting = false, message = "Not on camera Wi-Fi; use Find device to scan")
-            return
-        }
-        val cam = CameraDevice.get(ConnectType.WIFI)
-        scope.launch {
-            cam.connect(handle).onSuccess {
-                onConnectedEstablished(cam)
-            }.onFailure { e ->
-                _state.value = _state.value.copy(connecting = false, message = e.message ?: "Connect failed")
-            }
-        }
-    }
-
-    /** BLE scan for nearby cameras. */
     fun startScan(ctx: Context) {
-        if (_state.value.scanning) return
-        if (checkRadios(ctx, needBt = true, needWifi = true).isNotEmpty()) return
+        val status = _state.value
+        if (status.scanning || status.connected || status.connecting || !radiosReady(ctx, true)) return
         foundBle.clear()
-        _state.value = _state.value.copy(scanning = true, radioIssue = "", devices = emptyList(), message = "Scanning…")
-        scope.launch {
-            val cam = CameraDevice.get(ConnectType.BLE)
-            scanDevice = cam
-            cam.scan(
-                10_000L,
-                object : BleScanCallback {
-                    override fun onStarted() {
-                        _state.value = _state.value.copy(scanning = true)
-                    }
-
-                    override fun onScanning(bleDevice: BleDeviceCore) {
-                        if (foundBle.none { it.address == bleDevice.address }) {
-                            foundBle.add(bleDevice)
-                            _state.value = _state.value.copy(
-                                devices = foundBle.map { "${it.name} (${it.address.takeLast(5)})" },
-                            )
-                        }
-                    }
-
-                    override fun onFinished(bleDeviceList: List<BleDeviceCore>) {
-                        _state.value = _state.value.copy(
-                            scanning = false,
-                            message = if (foundBle.isEmpty()) "No devices found" else "${foundBle.size} device(s) found, tap to connect",
-                        )
-                    }
-
-                    override fun onError(throwable: Throwable) {
-                        _state.value = _state.value.copy(
-                            scanning = false,
-                            message = "Scan failed: ${throwable.message}",
-                        )
-                    }
-                },
-            )
-        }
-    }
-
-    /** BLE connect -> ensure AP -> fetch Wi-Fi credentials -> system Wi-Fi join -> Wi-Fi control channel. */
-    fun connectScanned(index: Int) {
-        val bleDevice = foundBle.getOrNull(index) ?: return
-        if (_state.value.connecting) return
-        val app = appCtx ?: return
-        if (checkRadios(app, needBt = true, needWifi = true).isNotEmpty()) return
-        val bleLabel = bleDevice.name.orEmpty()
-        val bleHint = com.insta360lite.app.ui.components.CameraImages.modelHintFromRaw(bleLabel)
-        scope.launch {
-            _state.value = _state.value.copy(
-                connecting = true,
-                radioIssue = "",
-                model = if (bleHint.isNotEmpty()) "Insta360 $bleHint" else _state.value.model,
-                shortName = bleHint.ifEmpty { _state.value.shortName },
-                message = "Connecting Bluetooth…",
-            )
-            try { scanDevice?.stopScan() } catch (_: Throwable) {}
-            val bleCam = CameraDevice.get(ConnectType.BLE)
-            val bleRes = bleCam.connect(bleDevice, false)
-            if (bleRes.isFailure) {
-                _state.value = _state.value.copy(connecting = false, message = "BLE connect failed: ${bleRes.exceptionOrNull()?.message}")
-                return@launch
+        val done = CompletableDeferred<Unit>()
+        scanFinished = done
+        _state.update { it.copy(scanning = true, devices = emptyList(), message = "Scanning…") }
+        fun addDevice(peer: BleDeviceCore) {
+            if (scanFinished !== done || done.isCompleted || !_state.value.scanning) return
+            if (foundBle.none { it.address == peer.address }) {
+                foundBle.add(peer)
+                _state.update { it.copy(devices = foundBle.map { d ->
+                    "${d.name.orEmpty().ifBlank { "Insta360 Camera" }} (${d.address.takeLast(5)})"
+                }) }
             }
-            _state.value = _state.value.copy(message = "Checking camera Wi-Fi mode…")
-            var wifiData: WiFiData? = bleCam.system.fetchWifiData().getOrNull()
-            if (wifiData?.mode != WiFiData.Mode.AP) {
-                runCatching { bleCam.system.setWifiMode(WiFiData.Mode.AP, "") }
-                repeat(10) {
-                    delay(500L)
-                    wifiData = bleCam.system.fetchWifiData().getOrNull()
-                    if (wifiData?.mode == WiFiData.Mode.AP) return@repeat
+        }
+        fun finish(failed: Boolean) {
+            if (!done.complete(Unit) || scanFinished !== done) return
+            scanDeadline?.cancel()
+            scanner = null
+            if (!_state.value.scanning) return
+            val message = when {
+                failed -> "Scan failed. Check Bluetooth and permissions."
+                foundBle.isEmpty() -> "No devices found"
+                else -> ""
+            }
+            _state.update { it.copy(scanning = false, message = message) }
+        }
+        try {
+            val camera = CameraDevice.get(ConnectType.BLE)
+            scanner = camera
+            scanDeadline = scope.launch {
+                delay(12_000)
+                if (scanFinished === done && !done.isCompleted) {
+                    runCatching { camera.stopScan() }
+                    finish(false)
                 }
             }
-            val data = bleCam.system.fetchWifiData().getOrNull()
-            if (data == null || data.ssid.isEmpty()) {
-                runCatching { bleCam.release() }
-                _state.value = _state.value.copy(connecting = false, message = "Failed to get camera Wi-Fi info")
-                return@launch
-            }
-            _state.value = _state.value.copy(message = "Joining camera hotspot…")
-            val network = joinHotspot(app, data.ssid, data.pwd)
-            if (network == null) {
-                runCatching { bleCam.release() }
-                _state.value = _state.value.copy(connecting = false, message = "System Wi-Fi join failed")
-                return@launch
-            }
-            currentNetwork = network
-            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            runCatching { cm.bindProcessToNetwork(network) }
-            runCatching { bleCam.release() }
-            _state.value = _state.value.copy(message = "Connecting Wi-Fi channel…")
-            val wifiCam = CameraDevice.get(ConnectType.WIFI)
-            wifiCam.connect(network.networkHandle).onSuccess {
-                onConnectedEstablished(wifiCam)
-            }.onFailure { e ->
-                _state.value = _state.value.copy(connecting = false, message = "Wi-Fi connect failed: ${e.message}")
-            }
+            camera.scan(10_000, object : BleScanCallback {
+                override fun onStarted() = Unit
+                override fun onScanning(bleDevice: BleDeviceCore) { scope.launch { addDevice(bleDevice) } }
+                override fun onFinished(bleDeviceList: List<BleDeviceCore>) {
+                    scope.launch {
+                        bleDeviceList.forEach(::addDevice)
+                        finish(false)
+                    }
+                }
+                override fun onError(throwable: Throwable) { scope.launch { finish(true) } }
+            })
+        } catch (_: Exception) {
+            finish(true)
         }
     }
 
-    /** Re-connect Wi-Fi control channel after camera Wi-Fi channel/password change. */
-    fun reconnectWifiHotspot() {
-        val app = appCtx ?: return
-        if (_state.value.connecting) return
-        scope.launch {
-            PreviewController.stop()
-            device?.let { runCatching { it.release() } }
-            device = null
-            _state.value = _state.value.copy(connected = false, connecting = true, message = "Reconnecting camera Wi-Fi…")
-            val cam = CameraDevice.get(ConnectType.WIFI)
-            // Give camera hotspot a moment to restart its SSID after channel switch
-            delay(4000L)
-            val handle = wlan0NetworkHandle(app)
-            if (handle != -1L) {
-                val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                cm.allNetworks.firstOrNull { n -> n.networkHandle == handle }?.let { cm.bindProcessToNetwork(it) }
-                cam.connect(handle).onSuccess {
-                    onConnectedEstablished(cam)
+    private fun stopScan() {
+        scanDeadline?.cancel()
+        _state.update { it.copy(scanning = false) }
+        val camera = scanner
+        scanner = null
+        runCatching { camera?.stopScan() }
+    }
+
+    private fun beginConnection(
+        transport: ConnectType,
+        status: String,
+        awaitScan: Boolean = false,
+        getNetwork: suspend () -> Network? = { null },
+    ) {
+        if (_state.value.connecting || _state.value.connected) return
+        val token = ++sessionId
+        val done = scanFinished
+        stopScan()
+        _state.update { it.copy(connecting = true, message = status, radioIssue = "") }
+        attempt = scope.launch {
+            var target: CameraDevice? = null
+            var success = false
+            var problem = "Connect failed"
+            try {
+                if (awaitScan && !done.isCompleted) {
+                    withTimeoutOrNull(1000L) { done.await() }
+                    yield()
+                }
+                val network = getNetwork()
+                ensureActive()
+                if (transport == ConnectType.WIFI) {
+                    if (network == null) {
+                        val locationOff = needsLocationServices(Build.VERSION.SDK_INT, scan = false, joinFailed = true) &&
+                            app?.let(::locationDisabled) == true
+                        if (locationOff && token == sessionId) _state.update { it.copy(radioIssue = "location") }
+                        problem = if (locationOff) "Location services are off" else "System Wi-Fi join failed"
+                        return@launch
+                    }
+                    _state.update { it.copy(message = "Connecting Wi-Fi channel…") }
+                }
+                val handle = network?.let(wifiRoute::attach)
+                val camera = CameraDevice.get(transport)
+                target = camera
+                val result = withTimeoutOrNull(30_000L) {
+                    if (handle != null) camera.connect(handle) else camera.connect()
+                }
+                ensureActive()
+                if (token != sessionId) return@launch
+                if (result == null) {
+                    problem = "Connection timed out. Check your camera and try again."
                     return@launch
                 }
+                if (result.isFailure) {
+                    problem = if (transport == ConnectType.USB) "USB connection failed" else "Camera Wi-Fi connection failed"
+                    return@launch
+                }
+                connected(camera, transport)
+                success = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ConnectFailure) {
+                problem = e.message ?: problem
+            } catch (_: SecurityException) {
+                problem = "Check device permissions in Settings"
+            } catch (_: Exception) {
+                problem = "Connect failed"
+            } finally {
+                if (!success && target != null && device !== target) runCatching { target.release() }
+                if (!success && token == sessionId) {
+                    if (transport == ConnectType.WIFI && target != null) {
+                        problem = wifiRoute.connectionFailure(problem) {
+                            cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                        }
+                    }
+                    connectedBleAddress = null
+                    unbind()
+                    _state.update { it.copy(connected = false, connecting = false, message = problem) }
+                }
+                if (token == sessionId) attempt = null
             }
-            _state.value = _state.value.copy(connecting = false, message = "Wi-Fi reconnected automatically or tap Find device")
         }
     }
 
-    private suspend fun joinHotspot(app: Application, ssid: String, password: String): Network? =
-        withTimeoutOrNull(45_000L) {
-            suspendCancellableCoroutine { cont ->
-                val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                systemWifiCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
-                val specifier = WifiNetworkSpecifier.Builder()
-                    .setSsid(ssid)
-                    .setWpa2Passphrase(password)
-                    .build()
-                val request = NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .setNetworkSpecifier(specifier)
-                    .build()
-                val cb = object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
-                        if (cont.isActive) cont.resume(network)
-                    }
+    private class ConnectFailure(message: String) : Exception(message)
 
-                    override fun onUnavailable() {
-                        if (cont.isActive) cont.resume(null)
-                    }
-                }
-                systemWifiCallback = cb
-                cont.invokeOnCancellation { runCatching { cm.unregisterNetworkCallback(cb) } }
-                cm.requestNetwork(request, cb)
+    fun connectUsb(ctx: Context) {
+        if (!hasUsbCamera(ctx)) {
+            _state.update { it.copy(message = "No USB camera detected. Check the cable and camera USB mode.") }
+            return
+        }
+        beginConnection(ConnectType.USB, "Connecting via USB…")
+    }
+
+    fun connectWifi(ctx: Context, manual: Boolean = false) {
+        if (_state.value.connecting || _state.value.connected || !radiosReady(ctx, false)) return
+        val network = wifiNetwork(ctx, manual)
+        if (network == null) {
+            _state.update { it.copy(message = "Join the camera Wi-Fi in system settings first") }
+            return
+        }
+        beginConnection(ConnectType.WIFI, "Connecting via Wi-Fi…") { network }
+    }
+
+    /** Select an access point using the Wi-Fi data actually reported by this camera. */
+    private suspend fun activateAp(camera: CameraDevice): WiFiData {
+        fun WiFiData.ready() = mode == WiFiData.Mode.AP && ssid.isNotBlank()
+        val original = camera.system.fetchWifiData().getOrNull() ?: camera.system.getWifiData().getOrNull()
+        if (original != null && original.ready()) return original
+        if (original?.mode != WiFiData.Mode.AP && camera.system.setWifiMode(WiFiData.Mode.AP, "").isFailure) {
+            throw ConnectFailure("Cannot enable camera Wi-Fi. Try connecting manually.")
+        }
+        repeat(10) {
+            delay(500)
+            val data = camera.system.fetchWifiData().getOrNull()
+            if (data != null && data.ready()) return data
+        }
+        throw ConnectFailure("Failed to get camera Wi-Fi info")
+    }
+
+    fun connectScanned(index: Int) {
+        val peer = foundBle.getOrNull(index) ?: return
+        val application = app ?: return
+        if (_state.value.connecting || _state.value.connected || !radiosReady(application, true)) return
+        val hint = CameraIdentity.modelHint(peer.name.orEmpty())
+        _state.update { it.copy(model = CameraIdentity.displayName(CameraType.UNKNOWN, hint), shortName = hint) }
+        beginConnection(ConnectType.WIFI, "Connecting Bluetooth…", awaitScan = true) {
+            val ble = CameraDevice.get(ConnectType.BLE)
+            try {
+                val result = withTimeoutOrNull(20_000) { ble.connect(peer, false) }
+                    ?: throw ConnectFailure("BLE connect timed out")
+                if (result.isFailure) throw ConnectFailure("BLE connect failed")
+                connectedBleAddress = peer.address
+                _state.update { it.copy(message = "Checking camera Wi-Fi mode…") }
+                val data = withTimeoutOrNull(15_000) { activateAp(ble) }
+                    ?: throw ConnectFailure("Failed to get camera Wi-Fi info")
+                _state.update { it.copy(message = "Joining camera hotspot…") }
+                wifiNetwork(application, false, data.ssid) ?: joinHotspot(data.ssid, data.pwd)
+            } finally {
+                runCatching { ble.release() }
             }
         }
+    }
 
-    fun currentDevice(): CameraDevice? = device
+    /** A channel change may restart the AP and invalidate the old Android Network handle. */
+    fun reconnectWifiHotspot(ssid: String = state.value.wifiSsid, password: String = state.value.wifiPwd) {
+        val application = app ?: return
+        if (_state.value.connecting || _state.value.transport == ConnectType.USB) return
+        val oldAddress = connectedBleAddress
+        val hint = _state.value.shortName
+        releaseSession()
+        _state.value = DeviceStatus(shortName = hint)
+        beginConnection(ConnectType.WIFI, "Reconnecting camera Wi-Fi…") {
+            delay(4000)
+            connectedBleAddress = oldAddress
+            wifiNetwork(application, false, ssid) ?: if (ssid.isNotBlank()) joinHotspot(ssid, password) else null
+        }
+    }
 
-    fun appContext(): Application? = appCtx
+    private suspend fun joinHotspot(ssid: String, password: String): Network? = withTimeoutOrNull(45_000L) {
+        suspendCancellableCoroutine { continuation ->
+            val specifier = WifiNetworkSpecifier.Builder().setSsid(ssid).apply {
+                if (password.isNotEmpty()) setWpa2Passphrase(password)
+            }.build()
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(specifier)
+                .build()
+            val answered = AtomicBoolean(false)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (answered.compareAndSet(false, true)) continuation.resume(network)
+                }
+                override fun onUnavailable() {
+                    if (answered.compareAndSet(false, true)) continuation.resume(null)
+                }
+                override fun onLost(network: Network) {
+                    val source = this
+                    scope.launch {
+                        if (systemWifiCallback === source && wifiRoute.network == network) disconnect()
+                    }
+                }
+            }
+            systemWifiCallback = callback
+            continuation.invokeOnCancellation { runCatching { cm.unregisterNetworkCallback(callback) } }
+            cm.requestNetwork(request, callback)
+        }
+    }
 
     fun refresh() {
         val cam = device ?: return
-        // Run blocking network queries off the main thread so UI/shutter taps never freeze.
-        scope.launch(Dispatchers.IO) {
-            try {
-                val type = cam.system.getCameraType().getOrDefault(CameraType.UNKNOWN)
-                val wifiPre = runCatching { cam.system.fetchWifiData().getOrNull() }.getOrNull()
-                val rawHint = wifiPre?.ssid?.takeIf { it.isNotBlank() } ?: _state.value.shortName
-                val hintName = com.insta360lite.app.ui.components.CameraImages.modelHintFromRaw(rawHint)
-                val modelName = type.displayName.takeIf { it.isNotBlank() }
-                    ?: (if (type != CameraType.UNKNOWN && type.type.isNotBlank() && !type.type.equals("Unknown", true)) "Insta360 ${type.type}" else null)
-                    ?: (if (hintName.isNotEmpty()) "Insta360 $hintName" else "Insta360 Camera")
-                val sn = cam.system.getSerialNumber().getOrDefault("")
-                val actMs = cam.system.getActivateTime().getOrDefault(0L)
-                val fw = cam.system.getFirmwareRevision().getOrDefault("-")
-                val bat = cam.system.getBatteryData().getOrDefault(
-                    BatteryData(false, 0, 0, BatteryData.Type.NONE, 0),
-                )
-                val storages = cam.system.getStorageDataList().getOrDefault(emptyList())
-                val mainLoc = runCatching { cam.system.getMainStorage().getOrNull() }.getOrNull()
-                val sd = storages.firstOrNull { it.fileLocation == mainLoc } ?: storages.firstOrNull {
-                    it.fileLocation == StorageData.FileLocation.SD || it.fileLocation == StorageData.FileLocation.CAMERA
-                }
-                val short = modelName.removePrefix("Insta360 ").ifEmpty { modelName }
-                _state.value = _state.value.copy(
-                    connected = true,
-                    connecting = false,
-                    model = modelName,
-                    shortName = short,
-                    cameraType = type,
-                    serialNumber = sn,
-                    activated = if (actMs > 0L) java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(actMs)) else "—",
-                    firmware = fw,
-                    battery = bat.level,
-                    charging = bat.isCharging,
-                    storageFreeGb = (sd?.free ?: 0L) / (1024.0 * 1024.0 * 1024.0),
-                    storageTotalGb = (sd?.total ?: 0L) / (1024.0 * 1024.0 * 1024.0),
-                    message = "Connected: $modelName",
-                )
-                runCatching { cam.system.fetchWifiData().getOrNull()?.let { wd ->
-                    _state.value = _state.value.copy(wifiSsid = wd.ssid, wifiPwd = wd.pwd, wifiChannel = wd.channel)
-                } }
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                _state.value = _state.value.copy(message = "Status query failed: ${t.message}")
+        val token = sessionId
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            val current = _state.value
+            val info = withContext(Dispatchers.IO) {
+                val system = cam.system
+                val type = runCatching { system.getCameraType().getOrNull() }.getOrNull() ?: current.cameraType
+                val wifi = if (current.transport == ConnectType.WIFI) {
+                    withTimeoutOrNull(5000) {
+                        runCatching { system.fetchWifiData().getOrNull() }.getOrNull()
+                    } ?: runCatching { system.getWifiData().getOrNull() }.getOrNull()
+                } else null
+                val raw = wifi?.ssid?.takeIf { it.isNotBlank() } ?: current.shortName
+                val name = CameraIdentity.displayName(type, raw)
+                val activation = runCatching { system.getActivateTime().getOrNull() }.getOrNull() ?: 0
+                val battery = runCatching { system.getBatteryData().getOrNull() }.getOrNull()
+                val storage = runCatching { system.getStorageDataList().getOrNull() }.getOrNull()
+                val location = runCatching { system.getMainStorage().getOrNull() }.getOrNull()
+                val details = current.copy(
+                    cameraType = type, model = name, shortName = name.removePrefix("Insta360 "),
+                    serialNumber = runCatching { system.getSerialNumber().getOrNull() }.getOrNull() ?: current.serialNumber,
+                    activated = if (activation > 0) java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                        .format(java.util.Date(activation)) else current.activated,
+                    firmware = runCatching { system.getFirmwareRevision().getOrNull() }.getOrNull() ?: current.firmware,
+                    wifiSsid = wifi?.ssid ?: current.wifiSsid,
+                    wifiPwd = wifi?.pwd ?: current.wifiPwd,
+                    wifiChannel = wifi?.channel ?: current.wifiChannel,
+                ).withBattery(battery)
+                if (storage != null) details.withStorage(storage, location) else details
+            }
+            if (token == sessionId && cam === device && _state.value.connected) {
+                _state.update { it.mergeRefresh(current, info) }
             }
         }
     }

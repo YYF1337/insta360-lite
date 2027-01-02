@@ -43,10 +43,10 @@ jobs:
             echo "No RELEASE_KEYSTORE_BASE64 secret; will build unsigned and apply a CI test signature."
           fi
 
-      - name: Build Release APK
+      - name: Test, check and build Release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --console=plain
+          ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease --console=plain
 
       - name: Package installable APK
         id: pkg
@@ -70,6 +70,11 @@ jobs:
               --out out/insta360-lite-ci.apk "$RUNNER_TEMP/aligned.apk"
             echo "asset_name=insta360-lite-ci.apk" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Verify native playback and export methods in the APK
+        run: |
+          python3 tools/check_release_jni.py "out/${{ steps.pkg.outputs.asset_name }}" \
+            --dexdump "$ANDROID_HOME/build-tools/35.0.0/dexdump"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7

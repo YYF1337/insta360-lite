@@ -1,5 +1,5 @@
 [versions]
-agp = "8.9.1"
+agp = "8.13.2"
 kotlin = "2.3.20"
 sdk = "2.3.2"
 coreKtx = "1.15.0"
@@ -9,6 +9,12 @@ composeBom = "2025.05.00"
 media3 = "1.5.1"
 
 [libraries]
+junit = { module = "junit:junit", version = "4.13.2" }
+json = { module = "org.json:json", version = "20240303" }
+robolectric = { module = "org.robolectric:robolectric", version = "4.14.1" }
+robolectric-sdk = { module = "org.robolectric:android-all-instrumented", version = "15-robolectric-12650502-i7" }
+androidx-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }

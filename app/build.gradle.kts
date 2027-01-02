@@ -14,8 +14,8 @@ android {
         applicationId = "com.insta360lite.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         ndk {
             abiFilters.add("arm64-v8a")
@@ -61,6 +61,10 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = true
@@ -68,7 +72,24 @@ android {
     }
 }
 
+// Resolve Robolectric's API 35 runtime through Gradle so cached UI tests can run fully offline.
+val robolectricRuntime by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val prepareUiTestSdk by tasks.registering(Copy::class) {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareUiTestSdk)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
+    maxHeapSize = "1536m"
+}
+
 dependencies {
+    robolectricRuntime(libs.robolectric.sdk)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -86,4 +107,10 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.ui)
     debugImplementation(libs.androidx.ui.tooling)
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }

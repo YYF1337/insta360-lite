@@ -3,12 +3,19 @@ package com.insta360lite.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,7 +45,8 @@ val KPanelHigh: Color @Composable get() = LocalAppPalette.current.cardAltBg
 val KAccent = Color(0xFFFFD400)
 val KText: Color @Composable get() = LocalAppPalette.current.textPrimary
 val KDim: Color @Composable get() = LocalAppPalette.current.textSecondary
-val KRed = Color(0xFFFF3B30)
+val KAction: Color @Composable get() = LocalAppPalette.current.accentText
+val KRed: Color @Composable get() = if (LocalAppPalette.current.dark) Color(0xFFFF736E) else Color(0xFFB3261E)
 
 @Composable
 fun PageShell(
@@ -49,18 +57,19 @@ fun PageShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(KBg)) {
-        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 14.dp)) {
-            Icon(
-                Icons.Filled.ArrowBack, "Back", tint = KText,
-                modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onBack() },
-            )
-            Text(tr(title), color = KText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center),
-                maxLines = 1,
-            )
-            if (right != null) {
-                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { right() }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), tint = KText)
             }
+            Text(
+                tr(title), color = KText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (right != null) Row(verticalAlignment = Alignment.CenterVertically) { right() }
         }
         val base = Modifier.weight(1f).fillMaxWidth()
         if (scrollable) {
@@ -77,7 +86,7 @@ fun PageShell(
 
 @Composable
 fun KSectionTitle(text: String) {
-    Text(tr(text), color = KDim, fontSize = 12.sp,
+    Text(tr(text), color = KDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
     )
 }
@@ -96,7 +105,7 @@ fun KNavRow(label: String, subtitle: String = "", onClick: () -> Unit) {
                 Text(tr(subtitle), color = KDim, fontSize = 12.sp)
             }
         }
-        Icon(Icons.Filled.KeyboardArrowRight, null, tint = KDim)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = KDim)
     }
 }
 
@@ -107,8 +116,9 @@ fun KKeyValueRow(key: String, value: String) {
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(tr(key), color = KDim, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(tr(value), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        Text(tr(key), color = KDim, fontSize = 15.sp, modifier = Modifier.weight(0.42f))
+        Text(tr(value), color = KText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(0.58f).padding(start = 8.dp), textAlign = TextAlign.End)
     }
 }
 
@@ -116,7 +126,7 @@ fun KKeyValueRow(key: String, value: String) {
 fun KToggleRow(label: String, subtitle: String = "", checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 5.dp).background(KPanel, RoundedCornerShape(12.dp))
-            .clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -125,9 +135,10 @@ fun KToggleRow(label: String, subtitle: String = "", checked: Boolean, onChange:
         }
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
+            modifier = Modifier.padding(start = 10.dp),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = Color.Black,
                 checkedTrackColor = KAccent,
                 uncheckedThumbColor = if (LocalAppPalette.current.dark) Color(0xFFCCCCD2) else Color(0xFF8E8E93),
                 uncheckedTrackColor = LocalAppPalette.current.cardAltBg,
@@ -138,32 +149,44 @@ fun KToggleRow(label: String, subtitle: String = "", checked: Boolean, onChange:
 }
 
 @Composable
-fun KButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+fun KButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, primary: Boolean = false, onClick: () -> Unit) {
     val pal = LocalAppPalette.current
     Button(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (danger) (if (pal.dark) Color(0xFF3A1515) else Color(0xFFFFE6E4)) else pal.cardAltBg,
-            contentColor = if (danger) KRed else pal.textPrimary,
+            containerColor = if (danger) (if (pal.dark) Color(0xFF3A1515) else Color(0xFFFFE6E4)) else if (primary) KAccent else pal.cardAltBg,
+            contentColor = if (danger) KRed else if (primary) pal.onAccent else pal.textPrimary,
             disabledContainerColor = if (pal.dark) Color(0xFF1B1B1E) else Color(0xFFE5E5EA),
             disabledContentColor = pal.textSecondary,
         ),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         shape = RoundedCornerShape(12.dp),
-    ) { Text(tr(label), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(tr(label), fontSize = 14.sp, fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center) }
 }
 
 @Composable
-fun KConfirmDialog(title: String, message: String, confirmText: String = "Confirm", danger: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun KConfirmDialog(
+    title: String, message: String, confirmText: String = "Confirm", danger: Boolean = false,
+    onConfirm: () -> Unit, onDismiss: () -> Unit,
+    warning: String? = null, confirmEnabled: Boolean = true,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = KPanel,
         title = { Text(tr(title), color = KText) },
-        text = { Text(tr(message), color = KDim, fontSize = 14.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr(message), color = KDim, fontSize = 14.sp)
+                if (!warning.isNullOrEmpty()) {
+                    Text(warning, color = if (confirmEnabled) KRed else KDim, fontSize = 14.sp, lineHeight = 20.sp)
+                }
+            }
+        },
         confirmButton = {
-            TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(tr(confirmText), color = if (danger) KRed else LocalAppPalette.current.accentText)
+            TextButton(onClick = { onConfirm(); onDismiss() }, enabled = confirmEnabled) {
+                Text(tr(confirmText), color = if (!confirmEnabled) KDim else if (danger) KRed else LocalAppPalette.current.accentText)
             }
         },
         dismissButton = {
@@ -194,7 +217,7 @@ fun KThemeSelector() {
             options.forEach { (key, label, _) ->
                 val sel = settings.themeMode == key
                 Box(
-                    Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(10.dp))
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                         .background(if (sel) KAccent else pal.cardAltBg)
                         .clickable { SettingsPrefs.update { s -> s.copy(themeMode = key) } },
                     contentAlignment = Alignment.Center,
@@ -235,7 +258,7 @@ fun KLanguageSelector() {
             options.forEach { (key, label, _) ->
                 val sel = settings.languageMode == key
                 Box(
-                    Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(10.dp))
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                         .background(if (sel) KAccent else pal.cardAltBg)
                         .clickable { SettingsPrefs.update { s -> s.copy(languageMode = key) } },
                     contentAlignment = Alignment.Center,
@@ -252,5 +275,40 @@ fun KLanguageSelector() {
         }
         Spacer(Modifier.height(10.dp))
         Text(tr(currentDesc), color = pal.textSecondary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun <T> KChoiceRow(
+    choices: List<T>,
+    selected: T,
+    modifier: Modifier = Modifier,
+    label: (T) -> String = { it.toString() },
+    onSelect: (T) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(KPanel).padding(4.dp)) {
+        val minWidth = 64.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val scroll = maxWidth < (minWidth + 4.dp) * choices.size
+        Row(
+            Modifier.fillMaxWidth().selectableGroup().then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            choices.forEach { value ->
+                val active = value == selected
+                Box(
+                    (if (scroll) Modifier.widthIn(min = minWidth) else Modifier.weight(1f)).clip(RoundedCornerShape(10.dp))
+                        .background(if (active) KAccent else Color.Transparent)
+                        .selectable(active, role = Role.RadioButton) { onSelect(value) }
+                        .heightIn(min = 44.dp).padding(horizontal = 3.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tr(label(value)), color = if (active) Color.Black else KText,
+                        fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        textAlign = TextAlign.Center, lineHeight = 17.sp,
+                    )
+                }
+            }
+        }
     }
 }

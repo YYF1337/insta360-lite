@@ -1,17 +1,19 @@
 package com.insta360lite.app.core.sdk
 
-import android.util.Log
 import com.arashivision.inskmp.insble.data.BleDeviceCore
 import com.arashivision.sdk.camera.api.CameraDevice
 import com.arashivision.sdk.camera.core.callback.BleScanCallback
 import com.arashivision.sdk.camera.core.model.ConnectType
 import com.arashivision.sdk.camera.core.model.option.StorageData
+import com.arashivision.sdk.camera.core.model.option.WiFiChannel
 import com.arashivision.sdk.camera.core.model.option.WiFiData
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import com.insta360lite.app.core.media.MediaExport
+import com.insta360lite.app.core.media.MediaLibrary
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 data class DeviceActionState(
@@ -19,190 +21,240 @@ data class DeviceActionState(
     val label: String = "",
     val progress: Float? = null,
     val lastResult: String? = null,
+    val failed: Boolean = false,
 )
 
+internal fun canFormat(state: StorageData.State) = state == StorageData.State.PASS ||
+    state == StorageData.State.NO_SPACE || state == StorageData.State.INVALID_FORMAT
+
+internal fun enoughPowerForUpgrade(level: Int) = level in 51..100
+
+internal fun validCountry(code: String) = code in Locale.getISOCountries()
+
 object DeviceTools {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _action = MutableStateFlow(DeviceActionState())
-    val action: StateFlow<DeviceActionState> = _action.asStateFlow()
+    val action = _action.asStateFlow()
 
-    fun clearResult() { _action.value = DeviceActionState() }
+    fun clearResult() { if (!_action.value.busy) _action.value = DeviceActionState() }
 
-    private suspend fun runTask(label: String, block: suspend () -> Result<String>): Result<String> {
-        _action.value = DeviceActionState(busy = true, label = label, progress = null)
-        return try {
-            val r = block()
-            _action.value = DeviceActionState(busy = false, lastResult = r.getOrElse { it.message ?: "Failed" })
-            r
-        } catch (t: Throwable) {
-            val msg = t.message ?: t.javaClass.simpleName
-            _action.value = DeviceActionState(busy = false, lastResult = msg)
-            Result.failure(t)
+    private fun checkIdle() {
+        val media = MediaLibrary.state.value
+        check(media.pendingCount == 0 && media.deleting.isEmpty() && !MediaExport.state.value.active) {
+            "Wait for file operations to finish."
         }
     }
 
-    suspend fun formatSdCard(): Result<String> = runTask("Formatting SD card…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        val res = cam.system.formatSdCard()
-        res.onSuccess { CameraSdk.refresh() }
-        res.map { "SD card formatted" }
+    private suspend fun runTask(
+        label: String,
+        requireIdle: Boolean = true,
+        upgrade: Boolean = false,
+        block: suspend (CameraDevice) -> String,
+    ): Result<String> {
+        val cam = CameraSdk.currentDevice() ?: return Result.failure(IllegalStateException("Camera not connected"))
+        if (_action.value.busy) return Result.failure(IllegalStateException("Camera busy"))
+        val session = CameraSdk.sessionId
+        _action.value = DeviceActionState(true, label, if (upgrade) 0f else null)
+        return try {
+            if (requireIdle) {
+                checkIdle()
+                val working = withTimeoutOrNull(5000L) { cam.capture.isWorking() }
+                    ?: error("Camera command timed out. Check the camera.")
+                check(!working) { "Stop capture first" }
+                check(CameraSdk.sessionId == session) { "Camera disconnected" }
+            }
+            val message = block(cam)
+            _action.value = DeviceActionState(lastResult = message)
+            Result.success(message)
+        } catch (e: CancellationException) {
+            _action.value = DeviceActionState()
+            throw e
+        } catch (e: Exception) {
+            val message = when (e) {
+                is SecurityException -> "Check device permissions in Settings"
+                is IllegalStateException, is IllegalArgumentException -> e.message ?: "Failed"
+                else -> if (upgrade) "Upgrade failed" else "Command failed. Check the camera."
+            }
+            _action.value = DeviceActionState(lastResult = message, failed = true)
+            Result.failure(IllegalStateException(message, e))
+        }
     }
 
-    suspend fun formatStorage(location: StorageData.FileLocation): Result<String> = runTask("Formatting storage…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        val res = cam.system.formatStorage(location)
-        res.onSuccess { CameraSdk.refresh() }
-        res.map { "Storage formatted" }
+    suspend fun formatStorage(location: StorageData.FileLocation, session: Long) = runTask("Formatting storage…") { cam ->
+        val storage = cam.system.fetchStorageDataList().getOrThrow().singleOrNull { it.fileLocation == location }
+        check(storage != null && canFormat(storage.state)) { "Storage info unavailable" }
+        check(session == CameraSdk.sessionId) { "Camera disconnected" }
+        checkIdle()
+        cam.system.formatStorage(location).getOrThrow()
+        CameraSdk.refresh()
+        MediaLibrary.reload()
+        "Storage formatted"
     }
 
-    suspend fun setMainStorage(location: StorageData.FileLocation): Result<String> = runTask("Switching main storage…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        cam.system.setMainStorage(location).map { "Main storage updated" }
+    suspend fun setMainStorage(location: StorageData.FileLocation) = runTask("Switching main storage…") { cam ->
+        val session = CameraSdk.sessionId
+        val target = cam.system.fetchStorageDataList().getOrThrow().singleOrNull { it.fileLocation == location }
+        check(target?.state == StorageData.State.PASS) { "Storage info unavailable" }
+        check(session == CameraSdk.sessionId) { "Camera disconnected" }
+        cam.system.setMainStorage(location).getOrThrow()
+        CameraSdk.refresh()
+        "Main storage updated"
     }
 
-    suspend fun setMute(mute: Boolean): Result<String> {
-        val cam = CameraSdk.currentDevice() ?: return Result.failure(Throwable("Camera not connected"))
-        return cam.system.setMute(mute).map { "Mute ${if (mute) "on" else "off"}" }
+    private suspend fun <T> read(block: suspend (CameraDevice) -> T?): T? {
+        val dev = CameraSdk.currentDevice() ?: return null
+        val session = CameraSdk.sessionId
+        return try {
+            withTimeoutOrNull(6500L) { block(dev) }?.takeIf { CameraSdk.sessionId == session }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
-    suspend fun fetchMute(): Boolean {
-        val cam = CameraSdk.currentDevice() ?: return false
-        return cam.system.fetchMute().getOrDefault(false)
+    suspend fun setMute(mute: Boolean) = runTask("Updating…", requireIdle = false) { cam ->
+        cam.system.setMute(mute).getOrThrow()
+        if (mute) "Mute on" else "Mute off"
     }
 
-    suspend fun fetchAssistiveGrid(): Boolean {
-        val cam = CameraSdk.currentDevice() ?: return false
-        return cam.system.fetchAssistiveGridEnable().getOrDefault(cam.system.getAssistiveGridEnable().getOrDefault(false))
+    suspend fun fetchMute() = read { it.system.fetchMute().getOrNull() }
+
+    suspend fun supportedModes() = read { device ->
+        device.capture.functionMode.getSupported().getOrNull()?.filter { it.canCapture() }?.distinct()
+    }.orEmpty()
+
+    suspend fun fetchAssistiveGrid() = read {
+        it.system.fetchAssistiveGridEnable().getOrNull() ?: it.system.getAssistiveGridEnable().getOrNull()
     }
 
-    suspend fun setAssistiveGrid(on: Boolean): Result<String> {
-        val cam = CameraSdk.currentDevice() ?: return Result.failure(Throwable("Camera not connected"))
-        return cam.system.setAssistiveGridEnable(on).map { "Camera grid ${if (on) "on" else "off"}" }
+    suspend fun setAssistiveGrid(on: Boolean) = runTask("Updating…", requireIdle = false) { cam ->
+        cam.system.setAssistiveGridEnable(on).getOrThrow()
+        if (on) "Camera grid on" else "Camera grid off"
     }
 
-    suspend fun fetchWifi(): WiFiData? {
-        val cam = CameraSdk.currentDevice() ?: return null
-        return cam.system.fetchWifiData().getOrNull()
+    suspend fun storageLocations(): List<StorageData> = read {
+        it.system.fetchStorageDataList().getOrNull() ?: it.system.getStorageDataList().getOrNull()
+    }.orEmpty()
+
+    suspend fun mainStorage() = read { it.system.fetchMainStorage().getOrNull() ?: it.system.getMainStorage().getOrNull() }
+
+    suspend fun fetchWifi(): WiFiData? = read { it.system.fetchWifiData().getOrNull() }
+    suspend fun wifiChannels(): WiFiChannel? = read {
+        it.system.fetchWifiChannelList().getOrNull() ?: it.system.getWifiChannelList().getOrNull()
     }
 
-    suspend fun setWifiCountry(code: String): Result<String> = runTask("Setting Wi-Fi country…") {
-        withBleControl { ble -> ble.system.setWiFiCountry(code.uppercase()) }
-            .map { "Wi-Fi country set to $code" }
+    suspend fun setWifiCountry(code: String) = runTask("Setting Wi-Fi country…") {
+        require(validCountry(code)) { "Invalid country code" }
+        withBleControl { it.system.setWiFiCountry(code) }
+        "Wi-Fi restarting, reconnecting…"
     }
 
-    suspend fun setWifiChannel(channel: Int): Result<String> = runTask("Changing Wi-Fi channel…") {
-        withBleControl { ble -> ble.system.resetCameraWiFi(channel) }
-            .map { "Wi-Fi channel set to $channel" }
+    suspend fun setWifiChannel(channel: Int) = runTask("Changing Wi-Fi channel…") {
+        check(channel in wifiChannels()?.channelList.orEmpty()) { "Channel unavailable" }
+        withBleControl { it.system.resetCameraWiFi(channel) }
+        "Wi-Fi restarting, reconnecting…"
     }
 
-    /**
-     * Switching Wi-Fi channel/country restarts camera Wi-Fi, so over a Wi-Fi control socket the camera drops
-     * TCP before ACKing and the call hangs. Run these commands on a temporary BLE-only control link instead.
-     */
-    private suspend fun withBleControl(block: suspend (CameraDevice) -> Result<*>): Result<Unit> {
-        val cur = CameraSdk.currentDevice() ?: return Result.failure(Throwable("Camera not connected"))
-        val ssid = withTimeoutOrNull(4_000L) {
-            runCatching { cur.system.fetchWifiData().getOrNull()?.ssid }.getOrNull()
-        }.orEmpty()
-        val ssidStem = ssid.removeSuffix(".OSC").removeSuffix(".ONE").trim()
-        val hint = CameraSdk.state.value.shortName.trim()
-
+    // Run AP restart commands over BLE so a dropped Wi-Fi socket is not mistaken for an ACK.
+    private suspend fun withBleControl(block: suspend (CameraDevice) -> Result<*>) {
+        val status = CameraSdk.state.value
+        val session = CameraSdk.sessionId
+        val address = CameraSdk.connectedBleAddress
+        check(status.connected && status.transport == ConnectType.WIFI && status.wifiSsid.isNotBlank()) {
+            "Connect the camera over Wi-Fi first"
+        }
         val scanner = CameraDevice.get(ConnectType.BLE)
-        val found = withTimeoutOrNull(12_000L) {
-            suspendCancellableCoroutine<List<BleDeviceCore>> { cont ->
-                val list = mutableListOf<BleDeviceCore>()
-                fun finishOnce() {
-                    if (cont.isActive) {
-                        runCatching { scanner.stopScan() }
-                        cont.resume(list.toList())
+        try {
+            val found = withTimeoutOrNull(12_000L) {
+                suspendCancellableCoroutine<List<BleDeviceCore>> { cont ->
+                    val done = AtomicBoolean(false)
+                    val devices = java.util.concurrent.ConcurrentHashMap<String, BleDeviceCore>()
+                    fun finish() {
+                        if (done.compareAndSet(false, true)) cont.resume(devices.values.toList())
                     }
-                }
-                cont.invokeOnCancellation { runCatching { scanner.stopScan() } }
-                try {
-                    scanner.scan(9_000L, object : BleScanCallback {
-                        override fun onStarted() {}
+                    cont.invokeOnCancellation {
+                        if (done.compareAndSet(false, true)) runCatching { scanner.stopScan() }
+                    }
+                    scanner.scan(9000L, object : BleScanCallback {
+                        override fun onStarted() = Unit
                         override fun onScanning(bleDevice: BleDeviceCore) {
-                            if (list.none { it.address == bleDevice.address }) list.add(bleDevice)
-                            if (ssidStem.isNotEmpty() && bleDevice.name == ssidStem) finishOnce()
+                            if (bleDevice.address.isNotBlank()) devices[bleDevice.address] = bleDevice
                         }
                         override fun onFinished(bleDeviceList: List<BleDeviceCore>) {
-                            bleDeviceList.forEach { b -> if (list.none { it.address == b.address }) list.add(b) }
-                            finishOnce()
+                            bleDeviceList.forEach(::onScanning)
+                            finish()
                         }
-                        override fun onError(throwable: Throwable) { finishOnce() }
+                        override fun onError(throwable: Throwable) = finish()
                     })
-                } catch (t: Throwable) {
-                    if (cont.isActive) cont.resume(emptyList())
                 }
+            }.orEmpty()
+            val target = found.singleOrNull { peer ->
+                if (!address.isNullOrBlank()) address.equals(peer.address, true)
+                else CameraIdentity.matchesDevice(status.wifiSsid, peer.name.orEmpty())
+            } ?: error("Camera Bluetooth not found for Wi-Fi switch")
+            check(CameraSdk.sessionId == session) { "Camera disconnected" }
+            val result = withTimeoutOrNull(20_000L) { scanner.connect(target, true) }
+                ?: error("BLE connect timed out")
+            check(result.isSuccess) { "BLE connect failed" }
+            // resetCameraWiFi reads cached firmware revision. Check the identity again on the control link.
+            withTimeoutOrNull(6000L) { scanner.system.fetchFirmwareRevision() }
+            val actualSsid = withTimeoutOrNull(5000L) { scanner.system.fetchWifiData().getOrNull()?.ssid }
+            val serial = scanner.system.getSerialNumber().getOrNull()
+            check((actualSsid.isNullOrBlank() || actualSsid == status.wifiSsid) &&
+                (serial.isNullOrBlank() || status.serialNumber.isBlank() || serial == status.serialNumber) &&
+                (!address.isNullOrBlank() || actualSsid == status.wifiSsid || (!serial.isNullOrBlank() && serial == status.serialNumber))) {
+                "Could not verify camera identity"
             }
-        }.orEmpty()
-
-        val target = found.firstOrNull { ssidStem.isNotEmpty() && it.name == ssidStem }
-            ?: found.firstOrNull { hint.isNotEmpty() && (it.name ?: "").contains(hint, ignoreCase = true) }
-            ?: found.singleOrNull()
-            ?: return Result.failure(Throwable("Camera Bluetooth not found for Wi-Fi switch"))
-
-        val ble = CameraDevice.get(ConnectType.BLE)
-        try {
-            val cr = withTimeoutOrNull(20_000L) {
-                runCatching { ble.connect(target, true) }.getOrNull()
-            } ?: return Result.failure(Throwable("BLE connect timed out"))
-            if (cr.isFailure) {
-                return Result.failure(cr.exceptionOrNull() ?: Throwable("BLE connect failed"))
-            }
-            // resetCameraWiFi reads cached FIRMWAREREVISION synchronously and fails locally if unset.
-            withTimeoutOrNull(6_000L) { runCatching { ble.system.fetchFirmwareRevision().getOrNull() }.getOrNull() }
-            val res: Result<*>? = withTimeoutOrNull(15_000L) {
-                runCatching { block(ble) }.getOrElse { Result.failure<Unit>(it) }
-            }
-            return when {
-                res == null -> Result.failure(Throwable("BLE Wi-Fi command timed out"))
-                res.isFailure -> Result.failure(res.exceptionOrNull() ?: Throwable("Wi-Fi switch failed"))
-                else -> Result.success(Unit)
-            }
+            check(CameraSdk.sessionId == session) { "Camera disconnected" }
+            checkIdle()
+            val res = withTimeoutOrNull(15_000L) { block(scanner) } ?: error("BLE Wi-Fi command timed out")
+            check(res.isSuccess) { "Wi-Fi switch failed" }
         } finally {
-            runCatching { ble.release() }
+            runCatching { scanner.release() }
+        }
+        val now = CameraSdk.state.value
+        if (session == CameraSdk.sessionId || (session + 1 == CameraSdk.sessionId && !now.connected && !now.connecting)) {
+            CameraSdk.reconnectWifiHotspot(status.wifiSsid, status.wifiPwd)
         }
     }
 
-    suspend fun calibrateGyro(): Result<String> = runTask("Calibrating gyro… keep camera still") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        cam.system.calibrateGyro().map { "Gyro calibration finished" }
+    suspend fun calibrateGyro() = runTask("Calibrating gyro… keep camera still") {
+        it.system.calibrateGyro().getOrThrow()
+        "Gyro calibration finished"
     }
 
-    suspend fun shutdownCamera(): Result<String> = runTask("Shutting down camera…") {
-        val cam = CameraSdk.currentDevice() ?: return@runTask Result.failure(Throwable("Camera not connected"))
-        try {
-            cam.system.shutdown()
-            CameraSdk.disconnect()
-            Result.success("Shutdown command sent")
-        } catch (t: Throwable) {
-            Result.failure(t)
-        }
+    suspend fun shutdownCamera() = runTask("Shutting down camera…") {
+        it.system.shutdown()
+        CameraSdk.disconnect()
+        "Shutdown command sent"
     }
 
-    suspend fun upgradeFirmware(filePath: String, onProgress: (Float) -> Unit): Result<String> {
-        val cam = CameraSdk.currentDevice() ?: return Result.failure(Throwable("Camera not connected"))
-        _action.value = DeviceActionState(busy = true, label = "Upgrading firmware… keep phone near camera", progress = 0f)
-        return try {
-            val res = cam.firmware.upgradeFirmware(filePath) { fraction: Double ->
-                val f = fraction.toFloat().let { if (it <= 1.01f) it else it / 100f }.coerceIn(0f, 1f)
-                onProgress(f)
-                _action.value = DeviceActionState(busy = true, label = "Upgrading firmware…", progress = f)
+    /** Application scope keeps the one SDK transfer alive across screen re-creation. */
+    fun upgradeFirmware(file: File, session: Long) {
+        if (_action.value.busy) return
+        scope.launch {
+            try {
+                runTask("Upgrading firmware… keep phone near camera", upgrade = true) { cam ->
+                    check(file.isFile && file.canRead() && file.length() > 0 && file.extension.equals("bin", true)) {
+                        "Could not read selected firmware file"
+                    }
+                    val battery = cam.system.fetchBatteryData().getOrNull()
+                    check(battery != null && enoughPowerForUpgrade(battery.level)) { "Charge the camera above 50% first." }
+                    check(CameraSdk.sessionId == session) { "Camera disconnected" }
+                    checkIdle()
+                    cam.firmware.upgradeFirmware(file.absolutePath) { fraction ->
+                        val progress = fraction.takeIf(Double::isFinite)?.toFloat()?.coerceIn(0f, 1f)
+                        _action.update { current ->
+                            if (!current.busy || current.progress == null || progress == null || progress <= current.progress) current
+                            else current.copy(progress = progress)
+                        }
+                    }.getOrThrow()
+                    "Firmware package sent. Check the camera for the update result."
+                }
+            } finally {
+                file.delete()
             }
-            _action.value = DeviceActionState(
-                busy = false,
-                lastResult = if (res.isSuccess) "Firmware upgrade completed. Camera will restart." else res.exceptionOrNull()?.message ?: "Upgrade failed",
-            )
-            if (res.isSuccess) Result.success("Firmware upgrade completed") else Result.failure(res.exceptionOrNull() ?: Throwable("Upgrade failed"))
-        } catch (t: Throwable) {
-            Log.e("DeviceTools", "upgradeFirmware error", t)
-            _action.value = DeviceActionState(busy = false, lastResult = t.message ?: "Upgrade failed")
-            Result.failure(t)
         }
-    }
-
-    suspend fun storageLocations(): List<StorageData> {
-        val cam = CameraSdk.currentDevice() ?: return emptyList()
-        return cam.system.fetchStorageDataList().getOrDefault(cam.system.getStorageDataList().getOrDefault(emptyList()))
     }
 }

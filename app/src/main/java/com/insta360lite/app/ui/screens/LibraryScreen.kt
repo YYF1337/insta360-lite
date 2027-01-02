@@ -1,476 +1,472 @@
 package com.insta360lite.app.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.insta360lite.app.R
 import com.insta360lite.app.core.data.NavBus
-import com.insta360lite.app.core.media.DownloadProgress
-import com.insta360lite.app.core.media.MediaEntry
-import com.insta360lite.app.core.media.MediaLibrary
+import com.insta360lite.app.core.i18n.tr
+import com.insta360lite.app.core.media.*
 import com.insta360lite.app.core.sdk.CameraSdk
-import com.insta360lite.app.ui.components.KConfirmDialog
+import com.insta360lite.app.core.sdk.DeviceStatus
 import com.insta360lite.app.ui.components.OColors
 import com.insta360lite.app.ui.components.OImage
-import com.insta360lite.app.core.i18n.tr
 
-/**
- * 1:1 clean-room replica of official album2_* layout (v2.39.0):
- * black background, 48dp header, 40dp filter row, sharp 3-col full-bleed grid,
- * 132x48dp #E6242321 bottom view-switch pill, multi-select header & 64dp op bar.
- */
+private val albumMuted = Color(0xFFB6B8BE)
+private val albumPanel = Color(0xFF1E2023)
+private val albumYellow = OColors.Yellow
+private val filters = listOf("All", "360°", "Favorites", "Videos", "Photos")
+private val sortLabels = listOf("Newest first", "Oldest first", "Largest first", "File name")
+private val localSortLabels = sortLabels + "Recently downloaded"
+
 @Composable
 fun LibraryScreenBody(
     onOpenDetail: (MediaEntry) -> Unit,
     onOpenCapture: () -> Unit,
+    downloadedFirst: Boolean = false,
 ) {
     val status by CameraSdk.state.collectAsState()
     val lib by MediaLibrary.state.collectAsState()
-    var topTab by remember { mutableStateOf(0) }
-    var viewMode by remember { mutableStateOf(0) }
-    var selecting by remember { mutableStateOf(false) }
-    var filterMenu by remember { mutableStateOf(false) }
-    var confirmBatchDelete by remember { mutableStateOf(false) }
-    val cameraTitle = if (status.connected) status.shortName.ifEmpty { "Camera" } else "Camera"
-    val topTabs = listOf(cameraTitle, "Downloaded")
+    AlbumContent(status, lib, onOpenDetail, onOpenCapture, downloadedFirst)
+}
 
-    LaunchedEffect(status.connected) { MediaLibrary.reload() }
+/** Only an explicit confirmation may replace a local file that we could not verify. */
+@Composable
+internal fun downloadAction(
+    lib: MediaLibraryState, onEnqueued: (Collection<String>) -> Unit = {},
+): (Collection<String>) -> Unit {
+    var pending by remember { mutableStateOf<List<String>?>(null) }
+    fun enqueue(keys: Collection<String>, reviewed: Set<String> = emptySet()) {
+        if (MediaLibrary.enqueue(keys, reviewed) > 0) onEnqueued(keys)
+    }
+    pending?.let { keys ->
+        val conflicts = remember(keys, lib.unverified) { keys.filterTo(hashSetOf()) { it in lib.unverified } }
+        if (conflicts.isEmpty() || lib.cameraItems.none { it.key in conflicts }) {
+            LaunchedEffect(Unit) { pending = null }
+        } else {
+            val sources = remember(conflicts, lib.cameraItems, lib.localItems) {
+                val names = lib.cameraItems.asSequence().filter { it.key in conflicts }
+                    .flatMap { it.signature.names }.toHashSet()
+                lib.localItems.replacementSources(names)
+            }
+            MediaChangeDialog(
+                "Download again?", "Downloading may replace a file with the same name. Check your local copy first.",
+                sources = sources, replace = true, onConfirm = {
+                    pending = null
+                    enqueue(keys, reviewed = conflicts)
+                }, onDismiss = { pending = null },
+            )
+        }
+    }
+    return { keys ->
+        if (keys.any { it in lib.unverified }) pending = keys.toList()
+        else enqueue(keys)
+    }
+}
+
+@Composable
+internal fun AlbumContent(
+    status: DeviceStatus,
+    lib: MediaLibraryState,
+    onOpenDetail: (MediaEntry) -> Unit,
+    onOpenCapture: () -> Unit,
+    downloadedFirst: Boolean = false,
+) {
+    // A cold start can show the album before the asynchronous local scan finishes.
+    // Follow the available source until the user explicitly chooses one.
+    var preferredLocal by rememberSaveable { mutableStateOf<Boolean?>(if (downloadedFirst) true else null) }
+    val local = preferredLocal ?: (!status.connected && lib.localItems.isNotEmpty())
+    var listMode by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var cameraSort by rememberSaveable { mutableIntStateOf(0) }
+    var localSort by rememberSaveable { mutableIntStateOf(localSortLabels.lastIndex) }
+    val sort = if (local) localSort else cameraSort
+    var sortMenu by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var excludeDownloaded by rememberSaveable { mutableStateOf(false) }
+    var selecting by remember(local) { mutableStateOf(false) }
+    var selection by remember(local) { mutableStateOf(emptySet<String>()) }
+    var pendingDelete by remember(local) { mutableStateOf<List<String>?>(null) }
+
+    val source = if (local) lib.localItems else lib.cameraItems
+    val busySources by SourceAccess.busy.collectAsState()
+    val nativeExport by MediaExport.state.collectAsState()
+    val loading = if (local) lib.loadingLocal else lib.loadingCamera
+    val error = if (local) lib.localError else lib.cameraError
+    val offline = !local && !status.connected
+    val hidden = if (!local && excludeDownloaded) lib.downloaded else emptySet()
+    val favorites = if (filter == 2) lib.favorites else emptySet()
+    val items = remember(local, source, filter, sort, query, favorites, hidden) {
+        val q = query.trim()
+        val result = source.filter {
+            it.matches(q) && it.key !in hidden && when (filter) {
+                1 -> it.isPanorama
+                2 -> it.favoriteId in favorites
+                3 -> it.isVideo
+                4 -> it.isPhoto
+                else -> true
+            }
+        }
+        when (sort) {
+            0 -> if (local) result.sortedByDescending { it.creationMs } else result
+            1 -> if (local) result.sortedBy { it.creationMs } else result.asReversed()
+            2 -> result.sortedByDescending { it.sizeBytes }
+            3 -> result.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.fileName })
+            else -> result
+        }
+    }
+    val visible = remember(items) { items.mapTo(linkedSetOf()) { it.key } }
+    val selected = remember(selection, visible) { selection.intersect(visible) }
+    val selectedDownloads = remember(visible, selected, lib.queued, lib.downloads.keys, lib.downloaded, lib.deleting) {
+        if (selected.isEmpty()) emptyList() else visible.filter { it in selected && !lib.busy(it) && it !in lib.downloaded }
+    }
+    val sourceInUse = remember(source, selected, busySources) {
+        busySources.isNotEmpty() && source.any { it.key in selected && it.isInUse(busySources) }
+    }
+    val canDelete = selected.isNotEmpty() && selected.none(lib::busy) && lib.deleting.isEmpty() &&
+        !sourceInUse && !nativeExport.active
+    LaunchedEffect(canDelete, selected) {
+        if (!canDelete || pendingDelete?.toSet() != selected) pendingDelete = null
+    }
+    fun finishSelection() { selecting = false; selection = emptySet(); pendingDelete = null }
+    val download = downloadAction(lib) { keys ->
+        if (selecting && keys == selectedDownloads) finishSelection()
+    }
+    fun closeSearch() { search = false; query = "" }
+    fun toggle(key: String) {
+        selecting = true
+        selection = if (key in selected) selected - key else selected + key
+    }
+    fun resetFilters() { closeSearch(); filter = 0; excludeDownloaded = false }
+    BackHandler(enabled = selecting || search) { if (selecting) finishSelection() else closeSearch() }
+    LaunchedEffect(offline) {
+        if (offline) {
+            finishSelection()
+            pendingDelete = null
+        }
+    }
+    LaunchedEffect(visible) {
+        selection = selected
+        if (visible.isEmpty()) finishSelection()
+    }
 
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
-        // album2_main_layout_header: height 48dp, text 16sp misans_semibold
-        Row(
-            Modifier.fillMaxWidth().height(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             if (selecting) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(36.dp).clickable {
-                            selecting = false
-                            MediaLibrary.clearSelection()
-                        },
-                        contentAlignment = Alignment.CenterStart,
-                    ) { OImage(R.drawable.oi_album_close, 20.dp, tint = Color.White) }
-                    Text(tr("${lib.selectedKeys.size} selected"),
-                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                    Text(tr("Select all"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { MediaLibrary.toggleSelectAllInView(topTab) }.padding(start = 12.dp),
-                    )
+                IconButton(onClick = ::finishSelection) { Icon(Icons.Default.Close, tr("Done"), tint = Color.White) }
+                Text(tr("${selected.size} selected"), color = Color.White, fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                TextButton(onClick = { selection = nextSelection(visible, selected) }) {
+                    Text(tr(if (selected.size == visible.size) "Deselect all" else "Select all"), color = albumYellow)
                 }
-            } else {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    topTabs.forEachIndexed { i, s ->
-                        Text(tr(s),
-                            color = if (topTab == i) Color.White else OColors.White56,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            modifier = Modifier.padding(end = 20.dp).clickable { topTab = i },
-                        )
-                    }
-                }
-                Icon(
-                    Icons.Filled.Refresh, "Refresh", tint = Color.White,
-                    modifier = Modifier.size(22.dp).clickable { MediaLibrary.reload() },
+            } else if (search) {
+                val focus = remember { FocusRequester() }
+                val hint = tr("File name or date")
+                LaunchedEffect(focus) { focus.requestFocus() }
+                BasicTextField(
+                    value = query, onValueChange = { query = it.take(128) }, singleLine = true,
+                    modifier = Modifier.focusRequester(focus).semantics { contentDescription = hint }.weight(1f).padding(start = 8.dp).background(albumPanel, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = SolidColor(albumYellow),
+                    decorationBox = { field ->
+                        if (query.isEmpty()) Text(hint, fontSize = 15.sp, color = albumMuted)
+                        field()
+                    },
                 )
-                Spacer(Modifier.width(16.dp))
-                Box(
-                    Modifier.padding(end = 18.dp).size(24.dp).clickable { selecting = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    OImage(R.drawable.oi_album_choose, 24.dp)
+                IconButton(onClick = ::closeSearch) { Icon(Icons.Default.Close, tr("Close"), tint = Color.White) }
+            } else {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(if (status.connected) status.shortName.ifBlank { "Camera" } else "Camera", "Downloaded")
+                        .forEachIndexed { i, label ->
+                            val active = (i == 1) == local
+                            Text(tr(label), color = if (active) Color.White else albumMuted, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                                modifier = Modifier.selectable(active, role = Role.Tab) { preferredLocal = i == 1; finishSelection() }
+                                    .padding(horizontal = 10.dp, vertical = 14.dp))
+                        }
+                }
+                if (!offline && source.isNotEmpty()) IconButton(onClick = { search = true }) {
+                    Icon(Icons.Default.Search, tr("Search media"), tint = Color.White)
+                }
+                IconButton(onClick = MediaLibrary::reload, enabled = !loading && !offline) {
+                    Icon(Icons.Default.Refresh, tr("Refresh"), tint = if (loading || offline) Color.Gray else Color.White)
+                }
+                if (items.isNotEmpty()) IconButton(onClick = { selecting = true }) {
+                    Icon(Icons.Default.CheckCircle, tr("Select items"), tint = Color.White)
                 }
             }
         }
-
-        // album2_tab_layout_container: height 40dp; tab text 14sp semibold (#66FFFFFF -> #FFFFFFFF)
-        if (!selecting) {
-            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                val filters = listOf("All" to 0, "Spatial Capture" to 1, "Favorites" to 2, "Videos" to 3, "Photos" to 4)
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    filters.forEach { (label, idx) ->
-                        val sel = lib.filterIndex == idx
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(end = 18.dp).clickable { MediaLibrary.setFilter(idx) },
-                        ) {
-                            Text(tr(label),
-                                color = if (sel) Color.White else OColors.White40,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Box(
-                                Modifier.width(18.dp).height(2.dp)
-                                    .background(if (sel) OColors.Yellow else Color.Transparent),
-                            )
+        if (!selecting && !offline && source.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    filters.forEachIndexed { i, label ->
+                        val active = filter == i
+                        Column(horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.selectable(active, role = Role.Tab) { filter = i }
+                                .padding(horizontal = 10.dp, vertical = 10.dp)) {
+                            Text(tr(label), color = if (active) Color.White else albumMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(5.dp))
+                            Box(Modifier.size(18.dp, 2.dp).background(if (active) albumYellow else Color.Transparent))
                         }
                     }
                 }
                 Box {
-                    Box(
-                        Modifier.size(width = 40.dp, height = 40.dp).clickable { filterMenu = true },
-                        contentAlignment = Alignment.Center,
-                    ) { OImage(R.drawable.oi_album_filter, 20.dp, tint = Color.White) }
-                    DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }, modifier = Modifier.background(Color(0xFF222222))) {
-                        listOf("All" to 0, "360 / Spatial" to 1, "Favorites" to 2, "Videos" to 3, "Photos" to 4).forEach { (t, idx) ->
-                            DropdownMenuItem(
-                                text = { Text(tr(t), color = Color.White, fontSize = 13.sp) },
-                                onClick = { MediaLibrary.setFilter(idx); filterMenu = false },
-                            )
+                    IconButton(onClick = { sortMenu = true }) {
+                        val desc = tr("Sort and filter")
+                        val filtered = if (local) sort != localSortLabels.lastIndex else sort != 0 || excludeDownloaded
+                        OImage(R.drawable.oi_album_filter, 21.dp, tint = if (filtered) albumYellow else Color.White,
+                            modifier = Modifier.semantics { contentDescription = desc })
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, containerColor = albumPanel) {
+                        (if (local) localSortLabels else sortLabels).forEachIndexed { index, label ->
+                            DropdownMenuItem(text = { Text(tr(label), color = if (sort == index) albumYellow else Color.White) },
+                                modifier = Modifier.semantics { this.selected = sort == index },
+                                trailingIcon = { if (sort == index) Icon(Icons.Filled.Check, null, tint = albumYellow) },
+                                onClick = {
+                                    if (local) localSort = index else cameraSort = index
+                                    sortMenu = false
+                                })
                         }
+                        if (!local) DropdownMenuItem(
+                            text = { Text(tr("Hide downloaded"), color = Color.White) },
+                            trailingIcon = { if (excludeDownloaded) Icon(Icons.Filled.Check, null, tint = albumYellow) },
+                            onClick = { excludeDownloaded = !excludeDownloaded; sortMenu = false },
+                        )
                     }
                 }
             }
         }
-
-        val rawItems = if (topTab == 0) lib.cameraItems else lib.localItems
-        val items = MediaLibrary.applyFilters(rawItems, lib.filterIndex)
-        val isLoading = if (topTab == 0) lib.loadingCamera else lib.loadingLocal
+        if (loading && source.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(), color = albumYellow, trackColor = albumPanel)
+        if (error && source.isNotEmpty()) AlbumNotice("Could not refresh media", "Retry", MediaLibrary::reload)
+        if (lib.pendingCount > 0) {
+            val progress = lib.downloads.values.firstOrNull()
+            val label = tr("Downloads (${lib.pendingCount})") + (progress?.let { "  ·  ${it.statusText()}" } ?: "")
+            AlbumNotice(label, "View queue") { showQueue = true }
+        }
+        if (!local && lib.failed.isNotEmpty()) AlbumNotice("Failed (${lib.failed.size})", "Retry", { download(lib.failed) })
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                topTab == 0 && !status.connected -> {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyBoxOutline()
-                        Spacer(Modifier.height(12.dp))
-                        Text(tr("No content available"), color = OColors.White40, fontSize = 14.sp)
-                        Spacer(Modifier.height(20.dp))
-                        Box(
-                            Modifier.clip(RoundedCornerShape(22.dp)).background(OColors.Yellow)
-                                .clickable { NavBus.deviceSheetRequests.intValue++ }
-                                .padding(horizontal = 22.dp, vertical = 10.dp),
-                        ) {
-                            Text(tr("Connect Camera"), color = OColors.TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                isLoading && rawItems.isEmpty() -> {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = OColors.Yellow, strokeWidth = 2.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(tr("Loading media…"), color = OColors.White40, fontSize = 13.sp)
-                    }
-                }
-                items.isEmpty() -> {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyBoxOutline()
-                        Spacer(Modifier.height(12.dp))
-                        Text(tr("No content available"), color = OColors.White40, fontSize = 14.sp)
-                    }
-                }
-                viewMode == 0 -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(1.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
-                    ) {
-                        items(items, key = { it.key }) { entry ->
-                            MediaGridCell(
-                                entry = entry,
-                                progress = lib.downloads[entry.key],
-                                selected = entry.key in lib.selectedKeys,
-                                favorite = entry.key in lib.favorites,
-                                selectionActive = selecting,
-                                onClick = {
-                                    if (selecting) MediaLibrary.toggleSelect(entry.key)
-                                    else onOpenDetail(entry)
-                                },
-                                onLongClick = {
-                                    selecting = true
-                                    MediaLibrary.toggleSelect(entry.key)
-                                },
-                            )
-                        }
-                        item(span = { GridItemSpan(3) }) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.width(48.dp).height(0.5.dp).background(Color(0x33FFFFFF)))
-                                Spacer(Modifier.width(10.dp))
-                                Text(tr("${items.size} file(s)"), color = OColors.White40, fontSize = 12.sp)
-                                Spacer(Modifier.width(10.dp))
-                                Box(Modifier.width(48.dp).height(0.5.dp).background(Color(0x33FFFFFF)))
-                            }
-                        }
-                    }
-                }
+                offline -> EmptyAlbum("Connect to view camera files", "Connect Camera") { NavBus.deviceSheetRequests.intValue++ }
+                loading && source.isEmpty() -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = albumYellow)
+                error && source.isEmpty() -> EmptyAlbum("Could not load media", "Retry", MediaLibrary::reload)
+                source.isEmpty() && local -> EmptyAlbum("No downloads yet", "Camera") { preferredLocal = false }
+                source.isEmpty() -> EmptyAlbum("No files on the camera", "Capture", onOpenCapture)
+                items.isEmpty() -> EmptyAlbum("No matching media", "Clear filters", ::resetFilters)
                 else -> {
-                    val grouped = items.groupBy { it.dateText.take(10) }.entries.sortedByDescending { it.key }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                        grouped.forEach { (day, list) ->
-                            item(key = "h_$day") {
-                                Text(tr(day), color = OColors.White56, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                    val open: (MediaEntry) -> Unit = { entry ->
+                        if (selecting) toggle(entry.key) else if (entry.key !in lib.deleting) onOpenDetail(entry)
+                    }
+                    key(local, filter, sort, query) {
+                        if (listMode) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 84.dp)) {
+                            items(items, key = { it.key }) { entry ->
+                                MediaCell(entry, lib, selecting, entry.key in selected, true, { open(entry) }, { toggle(entry.key) },
+                                    download, showDownloadTime = local && sort == localSortLabels.lastIndex)
                             }
-                            items(list, key = { it.key }) { entry ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        if (selecting) MediaLibrary.toggleSelect(entry.key) else onOpenDetail(entry)
-                                    }.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ThumbBox(entry, Modifier.size(64.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(tr(entry.fileName.take(28)), color = Color.White, fontSize = 13.sp, maxLines = 1)
-                                        Text(tr("${entry.dateText.takeLast(5)} · ${if (entry.isVideo) entry.durationText else "${entry.width}×${entry.height}"}"), color = OColors.White56, fontSize = 12.sp)
-                                        val p = lib.downloads[entry.key]
-                                        if (p != null) LinearProgressIndicator(progress = { p.fraction }, color = OColors.Yellow, trackColor = Color(0xFF262626), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                                    }
-                                    Text(tr(if (entry.isLocal) "Local" else entry.sizeText), color = OColors.White56, fontSize = 11.sp)
-                                }
+                        } else LazyVerticalGrid(
+                            columns = GridCells.Adaptive(104.dp),
+                            modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 84.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(items, key = { it.key }) { entry ->
+                                MediaCell(entry, lib, selecting, entry.key in selected, false, { open(entry) }, { toggle(entry.key) }, download)
                             }
                         }
                     }
-                }
-            }
-
-            // album2_compose_layout: 132x48dp, #E6242321, 6dp radius floating pill
-            if (!selecting) {
-                Row(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp)
-                        .size(width = 132.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(Color(0xE6242321))
-                        .padding(start = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(48.dp).clickable { viewMode = 0 },
-                        contentAlignment = Alignment.Center,
+                    if (!selecting) Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clip(CircleShape)
+                            .background(Color(0xEA242529)).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OImage(R.drawable.oi_album_grid, 24.dp, tint = if (viewMode == 0) Color.White else Color(0x77FFFFFF))
+                        IconButton(onClick = { listMode = false }) {
+                            val desc = tr("Grid view")
+                            OImage(R.drawable.oi_album_grid, 22.dp, tint = if (listMode) albumMuted else albumYellow,
+                                modifier = Modifier.semantics { contentDescription = desc })
+                        }
+                        Text(items.size.toString(), color = Color.White, fontSize = 12.sp)
+                        IconButton(onClick = { listMode = true }) {
+                            val desc = tr("List view")
+                            OImage(R.drawable.oi_album_date, 22.dp, tint = if (listMode) albumYellow else albumMuted,
+                                modifier = Modifier.semantics { contentDescription = desc })
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier.size(48.dp).clickable { viewMode = 1 },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OImage(R.drawable.oi_album_date, 24.dp, tint = if (viewMode == 1) Color.White else Color(0x77FFFFFF))
-                    }
-                    Spacer(Modifier.width(14.dp))
-                }
-            } else {
-                // album_fragment_operation_view: 64dp batch operation bar
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp)
-                        .background(Color(0xF2161616)).padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(tr("Download (${lib.selectedKeys.size})"),
-                        color = OColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(enabled = lib.selectedKeys.isNotEmpty()) {
-                            lib.selectedKeys.forEach { MediaLibrary.download(it) }
-                            MediaLibrary.clearSelection()
-                            selecting = false
-                        }.padding(8.dp),
-                    )
-                    Text(tr("Delete"),
-                        color = OColors.Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(enabled = lib.selectedKeys.isNotEmpty()) {
-                            confirmBatchDelete = true
-                        }.padding(8.dp),
-                    )
-                    Text(tr("Done"),
-                        color = Color.White, fontSize = 14.sp,
-                        modifier = Modifier.clickable {
-                            selecting = false
-                            MediaLibrary.clearSelection()
-                        }.padding(8.dp),
-                    )
                 }
             }
         }
+        if (selecting) {
+            if (sourceInUse) AlbumNotice("File in use", null) {}
+            Row(Modifier.fillMaxWidth().background(albumPanel).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (!local) TextButton(enabled = selectedDownloads.isNotEmpty(), onClick = {
+                    download(selectedDownloads)
+                }) {
+                    Text(tr("Download (${selectedDownloads.size})"), color = if (selectedDownloads.isEmpty()) Color.Gray else albumYellow)
+                }
+                TextButton(enabled = canDelete, onClick = { pendingDelete = selected.toList() }) {
+                    Text(tr("Delete"), color = if (canDelete) Color(0xFFFF817A) else Color.Gray)
+                }
+                TextButton(onClick = ::finishSelection) { Text(tr("Done"), color = Color.White) }
+            }
+        }
     }
-
-    if (confirmBatchDelete) {
-        val count = lib.selectedKeys.size
-        val targetLabel = if (topTab == 0) "the camera SD card" else "local storage"
-        KConfirmDialog(
-            title = "Delete $count item(s)?",
-            message = "Selected files on $targetLabel will be permanently deleted.",
-            confirmText = "Delete",
-            danger = true,
-            onConfirm = {
-                MediaLibrary.delete(lib.selectedKeys.toList())
-                selecting = false
-            },
-            onDismiss = { confirmBatchDelete = false },
+    LaunchedEffect(lib.pendingCount) { if (lib.pendingCount == 0) showQueue = false }
+    if (showQueue && lib.pendingCount > 0) DownloadQueueSheet(lib, onDismiss = { showQueue = false })
+    pendingDelete?.takeIf { canDelete && it.toSet() == selected }?.let { keys ->
+        val sources = remember(local, source, selected) {
+            if (!local) emptySet() else source.asSequence().filter { it.key in selected }.flatMap { it.sources }.toHashSet()
+        }
+        MediaChangeDialog(
+            title = if (keys.size == 1) "Delete 1 item?" else "Delete ${keys.size} items?",
+            message = if (local) "Delete these downloads from this phone? Camera files will be kept."
+                else "Permanently delete these files from the camera? Phone copies will be kept.",
+            sources = sources,
+            onConfirm = { if (MediaLibrary.delete(keys, local)) finishSelection() else pendingDelete = null },
+            onDismiss = { pendingDelete = null },
         )
     }
 }
 
 @Composable
-private fun EmptyBoxOutline() {
-    Canvas(Modifier.size(64.dp)) {
-        val w = size.width
-        val h = size.height
-        val c = Color(0x55FFFFFF)
-        val sw = w * 0.03f
-        val cx = w * 0.5f
-        val top = h * 0.16f
-        val mid = h * 0.36f
-        val bot = h * 0.80f
-        drawLine(c, Offset(cx, top), Offset(w * 0.88f, mid), sw)
-        drawLine(c, Offset(cx, top), Offset(w * 0.12f, mid), sw)
-        drawLine(c, Offset(w * 0.12f, mid), Offset(w * 0.12f, bot - h * 0.14f), sw)
-        drawLine(c, Offset(w * 0.88f, mid), Offset(w * 0.88f, bot - h * 0.14f), sw)
-        drawLine(c, Offset(w * 0.12f, bot - h * 0.14f), Offset(cx, bot), sw)
-        drawLine(c, Offset(w * 0.88f, bot - h * 0.14f), Offset(cx, bot), sw)
-        drawLine(c, Offset(w * 0.12f, mid), Offset(cx, mid + h * 0.2f), sw)
-        drawLine(c, Offset(w * 0.88f, mid), Offset(cx, mid + h * 0.2f), sw)
-        drawLine(c, Offset(cx, mid + h * 0.2f), Offset(cx, bot), sw)
+private fun AlbumNotice(message: String, button: String?, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(albumPanel).heightIn(min = 44.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(tr(message), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        if (button != null) TextButton(onClick = action) { Text(tr(button), color = albumYellow) }
     }
 }
 
 @Composable
-private fun ThumbBox(entry: MediaEntry, modifier: Modifier) {
-    var bmp by remember(entry.key) { mutableStateOf<Bitmap?>(MediaLibrary.cachedThumb(entry.key)) }
-    LaunchedEffect(entry.key) { if (bmp == null) bmp = MediaLibrary.loadThumb(entry) }
-    Box(modifier.background(Color(0xFF161616)), contentAlignment = Alignment.Center) {
-        val b = bmp
-        if (b != null) Image(bitmap = b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+private fun EmptyAlbum(label: String, action: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+        OImage(R.drawable.oi_tab_album_norm_dark, 50.dp, tint = albumMuted)
+        Text(tr(label), color = albumMuted, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Button(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = albumYellow, contentColor = Color.Black)) {
+            Text(tr(action), fontWeight = FontWeight.Bold)
+        }
     }
+}
+
+/** A download can replace a local file in place. Drop the old bitmap with its file revision. */
+@Composable
+internal fun rememberMediaThumbnail(entry: MediaEntry?): Bitmap? {
+    if (entry == null || (entry.isLocal && !entry.complete)) return null
+    val bitmap by key(entry.key, entry.parts) {
+        produceState(MediaLibrary.cachedThumb(entry)) { value = MediaLibrary.loadThumb(entry) }
+    }
+    return bitmap
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaGridCell(
-    entry: MediaEntry,
-    progress: DownloadProgress?,
-    selected: Boolean,
-    favorite: Boolean,
-    selectionActive: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+private fun MediaCell(
+    entry: MediaEntry, lib: MediaLibraryState, selecting: Boolean, selected: Boolean, list: Boolean,
+    click: () -> Unit, longClick: () -> Unit, download: (Collection<String>) -> Unit, showDownloadTime: Boolean = false,
 ) {
-    Box(
-        Modifier.aspectRatio(1f).background(Color(0xFF161616))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        ThumbBoxFill(entry)
-
-        // item_tv_duration: 12sp white bottom-end with shadow, marginEnd 5dp
-        if (entry.isVideo && entry.durationMs > 0) {
-            Text(tr(entry.durationText),
-                color = Color.White,
-                fontSize = 12.sp,
-                style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 6f)),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 3.dp),
-            )
-        }
-
-        // item_favorite: bottom-start heart icon
-        if (favorite) {
-            OImage(
-                R.drawable.oi_favorite, 16.dp,
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 5.dp, bottom = 4.dp),
-            )
-        }
-
-        if (entry.modeTag.isNotEmpty() && entry.isPanorama) {
-            Text(tr("360"), color = Color.White, fontSize = 9.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0x66000000), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
-            )
-        }
-
-        if (progress != null) {
-            Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = { progress.fraction },
-                    color = OColors.Yellow,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier.size(36.dp),
-                )
-                Text(tr("${progress.percent}%"), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            }
-        } else if (!entry.isLocal && !MediaLibrary.isDownloaded(entry)) {
-            Box(
-                Modifier.align(Alignment.TopStart).padding(5.dp).size(22.dp).background(Color(0x55000000), CircleShape)
-                    .clickable { MediaLibrary.download(entry.key) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(tr("↓"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        // item_select: 20dp circle marginTop/End 6dp
-        if (selectionActive) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(20.dp)
-                    .background(if (selected) OColors.Yellow else Color(0x66000000), CircleShape)
-                    .then(if (selected) Modifier else Modifier.border(1.5.dp, Color.White, CircleShape)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) Icon(Icons.Filled.Check, null, tint = Color.Black, modifier = Modifier.size(14.dp))
-            }
-        }
+    val key = entry.key
+    val progress = lib.downloads[key]
+    val downloaded = lib.isDownloaded(entry)
+    val status = when {
+        key in lib.deleting -> "Deleting…"
+        key in lib.queued -> "Queued"
+        key in lib.failed -> "Failed"
+        progress != null && progress.stage != DownloadStage.RECEIVING -> progress.statusText()
+        progress != null -> if (progress.total > 0) "${progress.percent}%" else "Downloading…"
+        !entry.isLocal && downloaded -> "Downloaded"
+        key in lib.unverified -> "Unverified"
+        entry.isLocal && !entry.complete -> "Incomplete"
+        else -> ""
     }
-}
-
-@Composable
-private fun ThumbBoxFill(entry: MediaEntry) {
-    var bmp by remember(entry.key) { mutableStateOf<Bitmap?>(MediaLibrary.cachedThumb(entry.key)) }
-    LaunchedEffect(entry.key) { if (bmp == null) bmp = MediaLibrary.loadThumb(entry) }
-    val b = bmp
-    if (b != null) {
-        Image(bitmap = b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    } else {
-        Box(Modifier.fillMaxSize().background(Color(0xFF1A1A1A)), contentAlignment = Alignment.Center) {
-            Icon(if (entry.isVideo) Icons.Filled.PlayArrow else Icons.Filled.Refresh, null, tint = Color(0xFF444444), modifier = Modifier.size(22.dp))
+    val shape = RoundedCornerShape(if (list) 10.dp else 0.dp)
+    Row(Modifier.fillMaxWidth().semantics {
+        if (!list) contentDescription = entry.fileName
+        if (selecting) this.selected = selected
+    }.combinedClickable(onClick = click, onLongClick = longClick)
+        .then(if (list) Modifier.padding(horizontal = 12.dp, vertical = 6.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box((if (list) Modifier.size(78.dp) else Modifier.fillMaxWidth().aspectRatio(1f)).clip(shape).background(albumPanel)) {
+            val bmp = rememberMediaThumbnail(entry)
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else if (status.isEmpty() || list) {
+                OImage(R.drawable.oi_thumb_placeholder, 36.dp, modifier = Modifier.align(Alignment.Center))
+            }
+            if (!list) {
+                if (entry.isVideo) Text(entry.durationText, color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(4.dp).background(Color(0xA0000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                if (entry.isPanorama) Text("360°", fontSize = 11.sp, color = Color.White, modifier = Modifier.padding(4.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+            }
+            if (lib.isFavorite(entry)) OImage(R.drawable.oi_favorite, 16.dp, tint = albumYellow,
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+            if (!list && status.isNotEmpty() && !selecting) {
+                Text(tr(status), color = if (key in lib.failed) Color(0xFFFF918A) else Color.White, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.Center).background(Color(0xB3000000), CircleShape).padding(horizontal = 9.dp, vertical = 4.dp))
+            }
+            if (progress != null) DownloadBar(progress, albumYellow, albumPanel, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+            if (selecting) {
+                if (selected) Box(Modifier.fillMaxSize().background(Color(0x44000000)))
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
+                    .background(if (selected) albumYellow else Color(0x66000000), CircleShape)
+                    .then(if (selected) Modifier else Modifier.border(1.5.dp, Color.White, CircleShape)), contentAlignment = Alignment.Center) {
+                    if (selected) Icon(Icons.Filled.Check, tr("Selected"), tint = Color.Black, modifier = Modifier.size(16.dp))
+                }
+            } else if (!entry.isLocal && !downloaded && !lib.busy(key)) {
+                val desc = tr(if (key in lib.failed) "Retry" else "Download")
+                Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(role = Role.Button) { download(listOf(key)) }
+                    .semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+                    Text("↓", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                        modifier = Modifier.background(Color(0xA0000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            }
+        }
+        if (list) {
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(entry.fileName, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val date = if (showDownloadTime && entry.savedDateText != null) {
+                    tr("Saved on") + " " + entry.savedDateText
+                } else entry.dateText
+                Text(date + "  ·  " + entry.sizeText, color = albumMuted, fontSize = 12.sp)
+                val detail = if (entry.isVideo) entry.durationText else "${entry.width}×${entry.height}"
+                Text(listOf(detail, tr(entry.modeTag), tr(status)).filter(String::isNotBlank).joinToString("  ·  "),
+                    color = if (status.isNotBlank()) albumYellow else albumMuted, fontSize = 12.sp)
+            }
         }
     }
 }
